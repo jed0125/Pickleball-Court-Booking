@@ -1,3 +1,17 @@
 {
-    "liveServer.settings.port": 5501
+    "liveServer.settings.port": 5501,
+    "liveServer.settings.ignoreFiles": [
+        ".vscode/**",
+        "**/*.scss",
+        "**/*.sass",
+        "**/*.ts",
+        "**/*.log",
+        "**/firestore-debug.log",
+        "**/ui-debug.log",
+        "**/firebase-debug.log",
+        "**/emulator-data/**",
+        "**/node_modules/**",
+        "**/.firebase/**",
+        "**/.kilo/**"
+    ]
 }

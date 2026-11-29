@@ -4,13 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Admin Register · Pickleball courts</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏓</text></svg>">
   <link rel="stylesheet" href="styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="firebase-config.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 </head>
-<body class="login-body">
-  <main class="login-shell">
-    <div class="login-card">
-      <div class="login-brand">
+<body class="auth-body">
+  <main class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-brand">
         <a href="index.html" class="nav-brand" aria-label="Pickleball courts - Home">
           <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
           <span class="nav-wordmark">Pickleball courts</span>
@@ -18,14 +22,14 @@
         <span class="admin-tag">Admin</span>
       </div>
 
-      <div class="login-header">
+      <div class="auth-header">
         <h1>Create account</h1>
-        <p>Register to access the admin panel.</p>
+        <p>Create an account, then ask authorized staff to grant admin access.</p>
       </div>
 
       <div id="alert-container"></div>
 
-      <form id="register-form" class="login-form" novalidate>
+      <form id="register-form" class="auth-form" novalidate>
         <div class="form-group">
           <label for="email">Email</label>
           <input class="input-field" type="email" id="email" name="email" required autocomplete="email" placeholder="admin@example.com" aria-required="true">
@@ -33,38 +37,62 @@
 
         <div class="form-group">
           <label for="password">Password</label>
-          <input class="input-field" type="password" id="password" name="password" required autocomplete="new-password" placeholder="••••••••" aria-required="true" minlength="8">
+          <div class="auth-password-field">
+            <input class="input-field" type="password" id="password" name="password" required autocomplete="new-password" placeholder="••••••••" aria-required="true" minlength="8">
+            <button type="button" class="auth-password-toggle" id="password-toggle" aria-controls="password" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
           <div class="helper-text">At least 8 characters</div>
         </div>
 
         <div class="form-group">
           <label for="confirm-password">Confirm password</label>
-          <input class="input-field" type="password" id="confirm-password" name="confirm_password" required autocomplete="new-password" placeholder="••••••••" aria-required="true">
+          <div class="auth-password-field">
+            <input class="input-field" type="password" id="confirm-password" name="confirm_password" required autocomplete="new-password" placeholder="••••••••" aria-required="true">
+            <button type="button" class="auth-password-toggle" id="confirm-password-toggle" aria-controls="confirm-password" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
         </div>
 
-        <button type="submit" class="btn btn-primary login-submit">Create account →</button>
+        <button type="submit" class="btn btn-primary auth-submit">Create account →</button>
       </form>
 
-      <p class="login-link">
+      <p class="auth-link">
         Already have an account? <a href="admin-login.html">Sign in</a>
       </p>
 
-      <a href="index.html" class="login-back">← Back to home</a>
+      <p class="auth-footnote">Pickleball courts · Staff access only</p>
     </div>
-
-    <p class="login-footnote">Pickleball courts · Staff access only</p>
   </main>
 
   <script src="app.js"></script>
   <script>
     const form = document.getElementById('register-form');
+    const passwordInput = document.getElementById('password');
+    const passwordToggle = document.getElementById('password-toggle');
+    const confirmPasswordInput = document.getElementById('confirm-password');
+    const confirmPasswordToggle = document.getElementById('confirm-password-toggle');
+
+    passwordToggle.addEventListener('click', () => {
+      const show = passwordInput.type === 'password';
+      passwordInput.type = show ? 'text' : 'password';
+      passwordToggle.textContent = show ? 'Hide' : 'Show';
+      passwordToggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      passwordToggle.setAttribute('aria-pressed', String(show));
+    });
+
+    confirmPasswordToggle.addEventListener('click', () => {
+      const show = confirmPasswordInput.type === 'password';
+      confirmPasswordInput.type = show ? 'text' : 'password';
+      confirmPasswordToggle.textContent = show ? 'Hide' : 'Show';
+      confirmPasswordToggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      confirmPasswordToggle.setAttribute('aria-pressed', String(show));
+    });
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
 
       const email = document.getElementById('email').value.trim();
-      const password = document.getElementById('password').value;
-      const confirmPassword = document.getElementById('confirm-password').value;
+      const password = passwordInput.value;
+      const confirmPassword = confirmPasswordInput.value;
       const submitBtn = form.querySelector('button[type="submit"]');
 
       if (!email || !password || !confirmPassword) {
@@ -85,36 +113,19 @@
       showLoading(submitBtn);
 
       try {
-        const { data, error } = await supabaseClient.auth.signUp({ email, password });
-
-        if (error) throw error;
-
-        if (data.user && !data.session) {
-          hideLoading(submitBtn);
-          showAlert('Account created! Please check your email to confirm your address.', 'success');
-          setTimeout(() => window.location.href = 'admin-login.html', 3000);
-        } else if (data.session) {
-          hideLoading(submitBtn);
-          const { data: profile } = await supabaseClient.from('profiles').select('is_admin').eq('id', data.user.id).single();
-
-          if (!profile?.is_admin) {
-            await supabaseClient.auth.signOut();
-            showAlert('Account created but admin access not granted. Contact an admin to enable access.', 'info');
-            setTimeout(() => window.location.href = 'admin-login.html', 3000);
-          } else {
-            window.location.href = 'admin.html';
-          }
-        }
+        await firebase.auth().createUserWithEmailAndPassword(email, password);
+        await firebase.auth().signOut();
+        hideLoading(submitBtn);
+        showAlert('Account created. Contact an admin to enable access.', 'info');
+        setTimeout(() => window.location.href = 'admin-login.html', 3000);
       } catch (err) {
         hideLoading(submitBtn);
         let message = err.message;
-        if (err.message.includes('User already registered')) {
+        if (err.code === 'auth/email-already-in-use') {
           message = 'An account with this email already exists. Please sign in instead.';
-        } else if (err.message.includes('Password should be at least')) {
-          message = 'Password must be at least 6 characters.';
-        } else if (err.message.includes('Invalid email')) {
+        } else if (err.code === 'auth/invalid-email') {
           message = 'Please enter a valid email address.';
-        } else if (err.message.includes('Too many requests')) {
+        } else if (err.code === 'auth/too-many-requests') {
           message = 'Too many registration attempts. Please wait a moment and try again.';
         }
         showAlert(message, 'error');

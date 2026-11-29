@@ -37,8 +37,8 @@
     const currentPage = getCurrentPage();
     const hasGuest = guest && guest.name;
 
-    const bookPages = ['index', 'schedule', 'booking-form'];
-    const reservationPages = ['reservation', 'my-reservation', 'receipt'];
+    const bookPages = ['index', 'schedule'];
+    const reservationPages = ['my-reservation', 'receipt'];
 
     const navLinks = [
       { href: 'schedule.html', label: 'Book a court', active: bookPages.includes(currentPage) },
@@ -50,9 +50,7 @@
       return `<a href="${link.href}" class="nav-link${link.active ? ' active' : ''}">${link.label}</a>`;
     }).join('');
 
-    const avatarHtml = hasGuest
-      ? `<span class="nav-avatar" title="${guest.name}">${getInitials(guest.name)}</span>`
-      : '';
+    const avatarHtml = hasGuest ? '<span class="nav-avatar"></span>' : '';
 
     header.innerHTML = `
       <nav class="top-nav" role="navigation" aria-label="Main navigation">
@@ -68,6 +66,11 @@
         </div>
       </nav>
     `;
+    if (hasGuest) {
+      const avatar = header.querySelector('.nav-avatar');
+      avatar.title = guest.name;
+      avatar.textContent = getInitials(guest.name);
+    }
   }
 
   function renderFooter(el) {

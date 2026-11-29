@@ -3,133 +3,701 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Booking Receipt - Pickleball Booking</title>
+  <title>Booking Receipt - Pickleball Courts</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏓</text></svg>">
   <link rel="stylesheet" href="styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime&family=IBM+Plex+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <script id="barcode-library" async src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+  <style>
+    .receipt-container {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      background: var(--background);
+    }
+
+    .receipt-paper {
+      width: 100%;
+      max-width: 360px;
+      background: #fff;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-lg);
+      position: relative;
+      overflow: hidden;
+      animation: slideDown 300ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    .receipt-content {
+      padding: 20px 16px 24px;
+      font-family: 'IBM Plex Mono', 'Courier Prime', 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.75rem;
+      line-height: 1.5;
+      color: #111;
+    }
+
+    .receipt-header {
+      text-align: center;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+
+    .receipt-title {
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: #666;
+      margin-bottom: 4px;
+    }
+
+    .receipt-venue {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #111;
+      margin-bottom: 2px;
+    }
+
+    .receipt-datetime-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.7rem;
+      margin-top: 6px;
+      color: #333;
+    }
+
+    .receipt-info {
+      font-size: 0.7rem;
+      margin-bottom: 14px;
+      color: #333;
+    }
+    .receipt-info-line {
+      display: flex;
+      justify-content: space-between;
+      padding: 2px 0;
+    }
+    .receipt-info-label {
+      color: #555;
+    }
+    .receipt-info-value {
+      text-align: right;
+      overflow-wrap: break-word;
+      word-wrap: break-word;
+    }
+
+    .receipt-line {
+      display: flex;
+      align-items: baseline;
+      padding: 5px 0;
+      font-size: 0.75rem;
+      color: #222;
+    }
+    .receipt-line .label {
+      flex: 1;
+      min-width: 0;
+      margin-right: 8px;
+    }
+    .receipt-line .leader {
+      flex: 1;
+      min-width: 0;
+      border-bottom: 1px dotted #999;
+      margin: 0 6px;
+    }
+    .receipt-line .amount {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .receipt-line.total {
+      margin-top: 8px;
+      padding-top: 10px;
+      border-top: 1px solid #333;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #111;
+    }
+
+    .receipt-status {
+      display: inline-block;
+      padding: 5px 12px;
+      border: 1px solid #999;
+      border-radius: 9999px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin: 14px auto 6px;
+      display: block;
+      text-align: center;
+      max-width: fit-content;
+      color: #333;
+    }
+    .receipt-status.is-paid {
+      background: var(--confirmed-bg);
+      color: var(--confirmed-text);
+      border-color: var(--confirmed-text);
+    }
+    .receipt-status.is-cancelled {
+      background: var(--cash-bg);
+      color: var(--cash-text);
+      border-color: var(--cash-text);
+    }
+
+    .receipt-thankyou {
+      text-align: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      color: #333;
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+
+    .receipt-barcode-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin: 14px 0 6px;
+      padding: 10px 0;
+      border-top: 1px solid #333;
+      border-bottom: 1px solid #333;
+      animation: fadeInUp 400ms cubic-bezier(0.16, 1, 0.3, 1) 200ms forwards;
+      opacity: 0;
+    }
+    .receipt-barcode {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+    .receipt-barcode svg {
+      max-width: 100%;
+      height: auto;
+      display: block;
+    }
+    .receipt-barcode-fallback {
+      text-align: center;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.15em;
+      margin-top: 4px;
+    }
+
+    .receipt-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+      padding: 20px 0 24px;
+    }
+    .receipt-actions .btn {
+      height: 48px;
+      white-space: nowrap;
+    }
+
+    @keyframes slideDown {
+      from { opacity: 0; transform: translateY(-30px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .receipt-line,
+    .receipt-info-line,
+    .receipt-datetime-row,
+    .receipt-status,
+    .receipt-thankyou,
+    .receipt-info {
+      animation: fadeInUp 400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      opacity: 0;
+    }
+    .receipt-line:nth-child(1)  { animation-delay: 100ms; }
+    .receipt-line:nth-child(2)  { animation-delay: 140ms; }
+    .receipt-line:nth-child(3)  { animation-delay: 180ms; }
+    .receipt-line:nth-child(4)  { animation-delay: 220ms; }
+    .receipt-line:nth-child(5)  { animation-delay: 260ms; }
+    .receipt-line:nth-child(6)  { animation-delay: 300ms; }
+    .receipt-line:nth-child(7)  { animation-delay: 340ms; }
+    .receipt-line:nth-child(8)  { animation-delay: 380ms; }
+    .receipt-line:nth-child(9)  { animation-delay: 420ms; }
+    .receipt-line:nth-child(10) { animation-delay: 460ms; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .receipt-paper,
+      .receipt-line,
+      .receipt-info-line,
+      .receipt-datetime-row,
+      .receipt-status,
+      .receipt-thankyou,
+      .receipt-info,
+      .receipt-barcode,
+      .receipt-barcode-label,
+      .receipt-barcode-wrapper {
+        animation: none !important;
+        opacity: 1 !important;
+        transform: none !important;
+      }
+    }
+
+    @media print {
+      body * {
+        visibility: hidden !important;
+      }
+      #receipt-paper,
+      #receipt-paper * {
+        visibility: visible !important;
+      }
+      body,
+      .receipt-container {
+        display: block !important;
+        background: #fff !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .receipt-paper {
+        position: absolute;
+        top: 0;
+        left: 0;
+        box-shadow: none !important;
+        border: none !important;
+        max-width: 360px !important;
+        width: 100% !important;
+        animation: none !important;
+        opacity: 1 !important;
+      }
+      .receipt-content {
+        padding: 16px 12px;
+      }
+      .receipt-actions {
+        display: none !important;
+      }
+      .receipt-line,
+      .receipt-info-line,
+      .receipt-datetime-row,
+      .receipt-status,
+      .receipt-thankyou,
+      .receipt-info,
+      .receipt-barcode-wrapper,
+      .receipt-barcode-fallback {
+        animation: none !important;
+        opacity: 1 !important;
+      }
+    }
+
+    .loading-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 40px 20px;
+      color: var(--text-muted);
+    }
+
+    .loading-spinner {
+      width: 32px;
+      height: 32px;
+      border: 3px solid var(--border);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 40px 20px;
+    }
+
+    .empty-state-icon {
+      font-size: 3rem;
+      margin-bottom: 16px;
+    }
+
+    .empty-state-title {
+      font-size: 1.125rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+      color: var(--text);
+    }
+
+    .empty-state-desc {
+      color: var(--text-muted);
+      margin-bottom: 24px;
+    }
+  </style>
+  <script src="firebase-config.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 </head>
 <body>
   <main class="receipt-container">
     <div id="alert-container"></div>
 
-    <div class="receipt-header">
-      <a href="index.html" class="logo">Pickleball<span>Court</span></a>
-      <h2 style="color: var(--primary); margin-top: 16px;">Booking Confirmed</h2>
-    </div>
+    <div class="receipt-paper" id="receipt-paper" style="display: none;">
+      <div class="receipt-content">
+        <div class="receipt-header">
+          <div class="receipt-title">Receipt</div>
+          <div class="receipt-venue" id="venue-name">PICKLEBALL COURTS</div>
+          <div class="receipt-datetime-row">
+            <span id="receipt-date">—</span>
+            <span id="receipt-time">—</span>
+          </div>
+        </div>
 
-    <div class="receipt-details" id="receipt-content">
-      <div class="loading-state">
-        <div class="loading-spinner"></div>
-        <div>Loading booking details...</div>
+        <div class="receipt-info">
+          <div class="receipt-info-line">
+            <span class="receipt-info-label">Address</span>
+            <span class="receipt-info-value" id="venue-address">—</span>
+          </div>
+          <div class="receipt-info-line">
+            <span class="receipt-info-label">Receipt</span>
+            <span class="receipt-info-value" id="receipt-code">—</span>
+          </div>
+          <div class="receipt-info-line">
+            <span class="receipt-info-label">Booked by</span>
+            <span class="receipt-info-value" id="receipt-guest">—</span>
+          </div>
+          <div class="receipt-info-line">
+            <span class="receipt-info-label">Phone</span>
+            <span class="receipt-info-value" id="receipt-phone">—</span>
+          </div>
+          <div class="receipt-info-line">
+            <span class="receipt-info-label">Payment</span>
+            <span class="receipt-info-value" id="receipt-payment">—</span>
+          </div>
+        </div>
+
+        <hr style="border:none;border-top:1px solid #333;margin:8px 0;">
+
+        <div class="receipt-line" id="line-court">
+          <span class="label" id="line-court-label">Court</span>
+          <span class="leader"></span>
+          <span class="amount" id="val-court">—</span>
+        </div>
+        <div class="receipt-line" id="line-time">
+          <span class="label" id="line-time-label">Time</span>
+          <span class="leader"></span>
+          <span class="amount" id="val-time">—</span>
+        </div>
+        <div class="receipt-line" id="line-rate">
+          <span class="label" id="line-rate-label">Rate</span>
+          <span class="leader"></span>
+          <span class="amount" id="val-rate">—</span>
+        </div>
+        <div class="receipt-line total" id="line-total">
+          <span class="label">Total</span>
+          <span class="leader"></span>
+          <span class="amount" id="val-total">—</span>
+        </div>
+
+        <span class="receipt-status" id="receipt-status"></span>
+
+        <div class="receipt-barcode-wrapper">
+          <svg class="receipt-barcode" id="barcode-container"></svg>
+          <div class="receipt-barcode-fallback" id="barcode-fallback">
+            <span id="barcode-label">—</span>
+          </div>
+        </div>
+
+        <div class="receipt-thankyou">THANK YOU FOR PLAYING!</div>
       </div>
     </div>
 
-    <div style="text-align: center; margin-top: 24px;">
-      <a href="index.html" class="btn btn-primary">Back to Home</a>
+    <div class="receipt-actions" id="receipt-actions" style="display: none;">
+      <button class="btn btn-primary" id="btn-print" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Print / Save as PDF
+      </button>
+      <a class="btn btn-outline" id="btn-back" href="#">Back to My Reservation</a>
+      <a class="btn btn-outline" id="btn-home" href="index.html" style="display: none;">Back to Home</a>
+    </div>
+
+    <div class="loading-state" id="loading-state">
+      <div class="loading-spinner"></div>
+      <div>Loading receipt...</div>
+    </div>
+
+    <div class="empty-state" id="error-state" style="display: none;">
+      <div class="empty-state-icon" aria-hidden="true">!</div>
+      <div class="empty-state-title" id="error-title">Booking not found</div>
+      <div class="empty-state-desc" id="error-desc">Booking not found.</div>
+      <button class="btn btn-primary" id="btn-retry" type="button" style="margin-top: 16px;">Retry</button>
+      <a class="btn btn-primary" id="btn-error-home" style="margin-top: 16px; display: none;">Back to Home</a>
     </div>
   </main>
 
   <script src="app.js"></script>
   <script>
     const bookingCode = getUrlParam('ref');
-    const contentEl = document.getElementById('receipt-content');
+    const receiptPaper = document.getElementById('receipt-paper');
+    const loadingState = document.getElementById('loading-state');
+    const errorState = document.getElementById('error-state');
+    const receiptActions = document.getElementById('receipt-actions');
+    let activeLoad = 0;
 
-    if (!bookingCode) {
-      showAlert('Invalid receipt link. No booking code provided.', 'error');
-      contentEl.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-state-icon">🔗</div>
-          <div class="empty-state-title">Invalid Receipt Link</div>
-          <div class="empty-state-desc">No booking code was provided in the URL.</div>
-          <a href="index.html" class="btn btn-primary" style="margin-top: 16px;">Back to Home</a>
-        </div>
-      `;
-    } else {
-      loadReceipt();
-    }
+    document.getElementById('btn-print').addEventListener('click', () => window.print());
+    document.getElementById('btn-retry').addEventListener('click', loadReceipt);
+    document.getElementById('barcode-library').addEventListener('load', () => {
+      if (receiptPaper.style.display === 'block') {
+        renderBarcode(document.getElementById('barcode-label').textContent);
+      }
+    });
+    loadReceipt();
 
     async function loadReceipt() {
+      const attempt = ++activeLoad;
+      let timeoutId;
+      receiptPaper.style.display = 'none';
+      receiptActions.style.display = 'none';
+      errorState.style.display = 'none';
+      const errorHomeBtn = document.getElementById('btn-error-home');
+      errorHomeBtn.style.display = 'none';
+      errorHomeBtn.removeAttribute('href');
+      loadingState.style.display = 'flex';
       try {
-        const booking = await fetchBookingByCode(bookingCode);
-        const dateObj = parseDate(booking.date);
+        const result = await Promise.race([
+          (async () => {
+            initFirebase();
+            if (!bookingCode) {
+              const error = new Error('Booking not found. No booking code was provided.');
+              error.type = 'not-found';
+              throw error;
+            }
+            await ensureReservationAuth();
+            const booking = await fetchBookingByCode(bookingCode);
+            const isAdmin = booking ? await checkAdmin() : false;
+            return { booking, isAdmin };
+          })(),
+          new Promise((resolve, reject) => {
+            timeoutId = window.setTimeout(() => {
+              const error = new Error('This is taking too long. Try again');
+              error.type = 'timeout';
+              reject(error);
+            }, 10000);
+          })
+        ]);
+        if (attempt !== activeLoad) return;
+        const { booking, isAdmin } = result;
+        if (!booking) {
+          showError('not-found', 'Booking not found. Check the code and try again.');
+          return;
+        }
 
-        const statusBadges = {
-          'awaiting_cash_payment': 'badge-awaiting_cash_payment',
-          'awaiting_payment': 'badge-awaiting_payment',
-          'pending_confirmation': 'badge-pending_confirmation',
-          'confirmed': 'badge-confirmed',
-          'cancelled': 'badge-cancelled'
-        };
+        // Check if this is an open play signup
+        const isOpenPlay = booking.type === 'open_play' || !!booking.session;
 
+        const courtName = isOpenPlay
+          ? (booking.session?.court_ids?.map((id) => {
+              const c = booking.session?.courts?.find((ct) => String(ct.id) === String(id));
+              return c ? c.name : 'Court unavailable';
+            }).join(', ') || 'Open Play')
+          : (booking.court_name || booking.courts?.name || 'Court name unavailable');
+
+        const dateObj = parseDate(booking.date || booking.session?.date);
+        const dateLabel = dateObj.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+
+        let timeRangeLabel;
+        if (isOpenPlay && booking.session) {
+          timeRangeLabel = formatTimeRange(booking.session.start_time, booking.session.end_time);
+        } else {
+          timeRangeLabel = formatTimeRange(booking.time_slot);
+        }
+
+        const paymentLabel = booking.payment_method === 'cash' ? 'Cash at court' : 'GCash/Maya';
         const statusLabels = {
-          'awaiting_cash_payment': 'Awaiting Cash Payment',
-          'awaiting_payment': 'Awaiting Payment',
-          'pending_confirmation': 'Pending Confirmation',
+          'awaiting_cash_payment': 'Awaiting cash payment',
+          'awaiting_payment': 'Awaiting payment',
+          'pending_confirmation': 'Pending confirmation',
           'confirmed': 'Confirmed',
           'cancelled': 'Cancelled'
         };
 
-        contentEl.innerHTML = `
-          <div class="receipt-row">
-            <span class="label">Booking Code</span>
-            <span class="value" style="font-family: monospace; font-size: 1.25rem; letter-spacing: 1px;">${booking.booking_code}</span>
-          </div>
-          <div class="receipt-row">
-            <span class="label">Court</span>
-            <span class="value">${escapeHtml(booking.courts?.name || 'Court ' + booking.court_id)}</span>
-          </div>
-          <div class="receipt-row">
-            <span class="label">Date</span>
-            <span class="value">${dateObj.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
-          </div>
-          <div class="receipt-row">
-            <span class="label">Time</span>
-            <span class="value">${booking.time_slot}</span>
-          </div>
-          <div class="receipt-row">
-            <span class="label">Guest Name</span>
-            <span class="value">${escapeHtml(booking.guest_name)}</span>
-          </div>
-          <div class="receipt-row">
-            <span class="label">Phone</span>
-            <span class="value">${escapeHtml(booking.guest_phone)}</span>
-          </div>
-          <div class="receipt-row">
-            <span class="label">Payment</span>
-            <span class="value">${booking.payment_method === 'cash' ? 'Cash at Court' : 'Online (GCash/Maya)'}</span>
-          </div>
-          <div class="receipt-status">
-            <span class="badge ${statusBadges[booking.status] || ''}">${statusLabels[booking.status] || booking.status}</span>
-          </div>
-        `;
-
-        if (booking.payment_method === 'cash' && booking.status === 'awaiting_cash_payment') {
-          const note = document.createElement('div');
-          note.style.marginTop = '20px';
-          note.style.padding = '16px';
-          note.style.background = '#fff3cd';
-          note.style.borderRadius = 'var(--radius)';
-          note.style.color = '#856404';
-          note.innerHTML = '<strong>⚠ Pay at Court:</strong> Please pay the staff when you arrive. Show this screen at the front desk.';
-          contentEl.appendChild(note);
+        // Use price snapshot from booking, fallback to PAYMENT_AMOUNT for old bookings
+        let hourlyRate, totalPrice;
+        if (isOpenPlay && booking.session) {
+          hourlyRate = Number(booking.session.fee_per_person || 0);
+          totalPrice = hourlyRate;
+        } else {
+          hourlyRate = Number(booking.hourly_rate || booking.court_rate || (typeof PAYMENT_AMOUNT !== 'undefined' ? PAYMENT_AMOUNT : 500));
+          totalPrice = Number(booking.total_price || hourlyRate);
         }
+
+        document.getElementById('venue-name').textContent = 'PICKLEBALL COURTS';
+        document.getElementById('venue-address').parentElement.style.display = 'none';
+        document.getElementById('receipt-date').textContent = dateLabel;
+        document.getElementById('receipt-time').textContent = timeRangeLabel;
+
+        // Populate info block
+        document.getElementById('receipt-code').textContent = booking.booking_code || booking.id;
+        document.getElementById('receipt-guest').textContent = booking.guest_name || '—';
+        document.getElementById('receipt-phone').textContent = booking.guest_phone || '—';
+        document.getElementById('receipt-payment').textContent = paymentLabel;
+
+        // Dot-leader line items
+        if (isOpenPlay) {
+          document.getElementById('line-court-label').textContent = 'Open play session';
+          document.getElementById('val-court').textContent = formatMoney(hourlyRate);
+          document.getElementById('line-time-label').textContent = timeRangeLabel;
+          document.getElementById('val-time').textContent = dateLabel;
+          document.getElementById('line-rate-label').textContent = 'Per person';
+          document.getElementById('val-total').textContent = formatMoney(totalPrice);
+        } else {
+          document.getElementById('line-court-label').textContent = courtName;
+          document.getElementById('val-court').textContent = formatMoney(hourlyRate);
+          document.getElementById('line-time-label').textContent = timeRangeLabel;
+          document.getElementById('val-time').textContent = dateLabel;
+          document.getElementById('line-rate-label').textContent = 'Payment method';
+          document.getElementById('val-total').textContent = formatMoney(totalPrice);
+        }
+
+        // Status pill
+        const statusEl = document.getElementById('receipt-status');
+        statusEl.textContent = statusLabels[booking.status] || (booking.status || 'Unknown').toUpperCase();
+        let statusClass = 'receipt-status';
+        if (booking.status === 'confirmed') {
+          statusClass += ' is-paid';
+        } else if (booking.status === 'cancelled') {
+          statusClass += ' is-cancelled';
+        }
+        statusEl.className = statusClass;
+        document.getElementById('val-rate').textContent = paymentLabel;
+
+        const codeValue = booking.booking_code || booking.id;
+        document.getElementById('barcode-label').textContent = codeValue;
+        renderBarcode(codeValue);
+
+        // Set back button based on admin status
+        const backBtn = document.getElementById('btn-back');
+        const homeBtn = document.getElementById('btn-home');
+        if (isAdmin) {
+          backBtn.textContent = 'Back to Dashboard';
+          backBtn.href = 'admin.html';
+          // Admins must not see "Back to Home".
+          homeBtn.style.display = 'none';
+          homeBtn.removeAttribute('href');
+        } else {
+          backBtn.textContent = 'Back to My Reservation';
+          backBtn.href = `my-reservation.html?ref=${encodeURIComponent(booking.booking_code || booking.id)}`;
+          // Non-admins keep the "Back to Home" link.
+          homeBtn.href = 'index.html';
+          homeBtn.style.display = '';
+        }
+
+        receiptPaper.style.display = 'block';
+        receiptActions.style.display = 'flex';
       } catch (err) {
-        showAlert('Booking not found: ' + err.message, 'error');
-        contentEl.innerHTML = `
-          <div class="empty-state">
-            <div class="empty-state-icon">🔍</div>
-            <div class="empty-state-title">Booking Not Found</div>
-            <div class="empty-state-desc">No booking exists with code <strong>${escapeHtml(bookingCode)}</strong>. Please check the code and try again.</div>
-            <a href="index.html" class="btn btn-primary" style="margin-top: 16px;">Back to Home</a>
-          </div>
-        `;
+        console.error('[receipt] Error loading receipt:', err);
+        if (attempt === activeLoad) {
+          if (err.type === 'not-found') {
+            showError('not-found', err.message);
+          } else if (err.type === 'timeout') {
+            showError('timeout', 'This is taking too long. Try again');
+          } else if (err.code === 'permission-denied') {
+            showError('permission', 'Permission denied. You do not have access to this booking.');
+          } else if (err.code === 'unavailable' || err.code === 'unauthenticated'
+            || /network|offline|failed to fetch/i.test(err.message || '')) {
+            showError('network', 'Network error. Check your connection and try again.');
+          } else {
+            showError('error', 'Unable to load receipt. Please try again.');
+          }
+        }
+      } finally {
+        window.clearTimeout(timeoutId);
+        if (attempt === activeLoad) loadingState.style.display = 'none';
       }
     }
 
-    function escapeHtml(text) {
-      const div = document.createElement('div');
-      div.textContent = text;
-      return div.innerHTML;
+    function renderBarcode(codeValue) {
+      const barcodeContainer = document.getElementById('barcode-container');
+      try {
+        if (typeof JsBarcode !== 'function') throw new Error('JsBarcode not loaded');
+        JsBarcode(barcodeContainer, codeValue, {
+          format: 'CODE128',
+          width: 2,
+          height: 40,
+          displayValue: false,
+          margin: 0,
+          fontSize: 10
+        });
+        barcodeContainer.style.display = 'block';
+      } catch (barcodeErr) {
+        console.warn('[receipt] Barcode generation failed:', barcodeErr);
+        barcodeContainer.style.display = 'none';
+      }
+      document.getElementById('barcode-fallback').style.display = 'block';
     }
+
+    function showError(type, message) {
+      loadingState.style.display = 'none';
+      receiptPaper.style.display = 'none';
+      receiptActions.style.display = 'none';
+      errorState.style.display = 'block';
+      const titles = {
+        'not-found': 'Booking not found',
+        permission: 'Permission denied',
+        network: 'Network error',
+        timeout: 'Taking too long',
+        error: 'Unable to load receipt'
+      };
+      document.getElementById('error-title').textContent = titles[type] || titles.error;
+      document.getElementById('error-desc').textContent = message;
+      document.getElementById('btn-retry').style.display = 'inline-flex';
+      showErrorHomeForNonAdmin(activeLoad);
+    }
+
+    // Admins must not see "Back to Home"; reveal it only once the role check finishes.
+    async function showErrorHomeForNonAdmin(attempt) {
+      let isAdmin = null;
+      try {
+        initFirebase();
+        isAdmin = await checkAdmin();
+      } catch (adminErr) {
+        console.warn('[receipt] Admin check failed:', adminErr);
+        return;
+      }
+      if (attempt !== activeLoad || isAdmin !== false) return;
+      const errorHomeBtn = document.getElementById('btn-error-home');
+      errorHomeBtn.href = 'index.html';
+      errorHomeBtn.style.display = '';
+    }
+
+    function formatTimeRange(timeSlot, endTime) {
+      if (!timeSlot) return '—';
+      const fmt = (time) => {
+        const [hour, minute] = String(time).split(':').map(Number);
+        const period = hour >= 12 ? 'PM' : 'AM';
+        const display = hour % 12 || 12;
+        return `${display}:${String(minute).padStart(2, '0')} ${period}`;
+      };
+      if (endTime) return `${fmt(timeSlot)} - ${fmt(endTime)}`;
+      const [hour] = String(timeSlot).split(':').map(Number);
+      return `${fmt(timeSlot)} - ${fmt(`${String(hour + 1).padStart(2, '0')}:00`)}`;
+    }
+
+    function formatMoney(value) {
+      return `PHP ${Number(value || 0).toLocaleString('en-PH')}`;
+    }
+
+    function parseDate(dateStr) {
+      const [year, month, day] = dateStr.split('-').map(Number);
+      return new Date(year, month - 1, day);
+    }
+
   </script>
 </body>
 </html>

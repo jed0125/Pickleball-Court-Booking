@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reservation · Pickleball staff</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏓</text></svg>">
+  <link rel="stylesheet" href="styles.css">
+  <script src="firebase-config.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+</head>
+<body class="admin-body">
+  <main id="staff-reservation" class="staff-reservation" hidden>
+    <header class="admin-page-header">
+      <div>
+        <span class="admin-tag">Admin</span>
+        <h1 id="staff-title">Reservation staff view</h1>
+      </div>
+      <a href="admin.html" class="btn btn-outline">Back to bookings</a>
+    </header>
+    <div id="alert-container" role="status"></div>
+    <div id="staff-details" hidden>
+      <div class="reservation-layout">
+        <section class="card staff-summary">
+          <h2>Reservation summary</h2>
+          <dl id="staff-summary-fields" class="staff-summary-fields"></dl>
+          <div class="staff-actions">
+            <a id="staff-receipt" class="btn btn-outline">View Receipt</a>
+            <button id="staff-payment" type="button" class="btn btn-primary" hidden></button>
+            <button id="staff-cancel" type="button" class="btn btn-danger" hidden>Cancel reservation</button>
+            <button id="staff-remove" type="button" class="btn btn-outline" hidden>Remove signup</button>
+          </div>
+          <h3>Payment proofs</h3>
+          <ul id="staff-proofs"></ul>
+        </section>
+        <section class="chat-panel card" aria-labelledby="staff-chat-title">
+          <div class="chat-header">
+            <h2 id="staff-chat-title">Customer chat</h2>
+          </div>
+          <div class="chat-thread" id="chat-thread" aria-live="polite"></div>
+          <div class="chat-input-row">
+            <button id="file-btn" type="button" class="chat-file-button" aria-label="Attach payment proof screenshot">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+            </button>
+            <input id="message-file" type="file" accept="image/jpeg,image/png" hidden>
+            <input id="message-input" type="text" maxlength="2000" placeholder="Write a reply…" aria-label="Write a reply">
+            <button id="send-btn" type="button" class="chat-send-btn" disabled>Send</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script src="app.js"></script>
+  <script src="admin-payment.js"></script>
+  <script src="reservation-chat.js"></script>
+  <script src="admin-reservation.js"></script>
+</body>
+</html>
