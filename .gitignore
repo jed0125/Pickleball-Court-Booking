@@ -1,0 +1,7 @@
+node_modules
+serviceAccountKey.json
+emu-data/
+firebase-export-*/
+*.log
+memory/
+.kilo/

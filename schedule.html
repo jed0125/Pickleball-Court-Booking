@@ -4,8 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Book a court · Pickleball courts</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏓</text></svg>">
   <link rel="stylesheet" href="styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="firebase-config.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 </head>
 <body>
   <header id="top-nav"></header>
@@ -63,7 +67,7 @@
         </div>
 
         <aside class="summary-card" aria-live="polite">
-          <h3>Your court time</h3>
+          <h3 id="summary-headline">Your court time</h3>
           <div class="court-illustration">
             <svg class="court-svg" viewBox="0 0 260 170" aria-hidden="true">
               <rect x="20" y="20" width="220" height="130" rx="4" class="court-outline"></rect>
@@ -144,6 +148,29 @@
               </div>
             </div>
 
+            <section id="customer-payment-qr" class="payment-qr-panel" aria-label="Online payment QR" hidden>
+              <div class="payment-qr-toggle" role="group" aria-label="E-wallet">
+                <button class="btn btn-outline" type="button" data-qr-choice="gcash" aria-pressed="true">GCash</button>
+                <button class="btn btn-outline" type="button" data-qr-choice="maya" aria-pressed="false">Maya</button>
+              </div>
+              <div data-qr-preview hidden>
+                <button class="payment-qr-enlarge" type="button" aria-haspopup="dialog" aria-label="Enlarge payment QR">
+                  <img class="payment-qr-image" alt="">
+                </button>
+                <strong class="payment-qr-warning" data-qr-sample hidden>SAMPLE - NOT A REAL QR</strong>
+                <p data-qr-account></p>
+                <p class="helper-text">Tap the QR to enlarge</p>
+              </div>
+              <p><strong>Amount to pay: <span id="payment-qr-amount"></span></strong></p>
+              <p data-qr-status role="status"></p>
+              <button class="btn btn-outline" type="button" data-qr-download hidden>Save QR image</button>
+              <p class="helper-text" data-qr-tip hidden>On your phone: save this image, open your e-wallet app, tap Pay QR, and upload it from your gallery. Then send your payment proof in the reservation chat.</p>
+              <dialog class="payment-qr-dialog" aria-label="Enlarged payment QR">
+                <button class="payment-qr-close" type="button" aria-label="Close enlarged QR" autofocus>×</button>
+                <strong class="payment-qr-warning" data-qr-dialog-sample hidden>SAMPLE - NOT A REAL QR</strong>
+                <img alt="">
+              </dialog>
+            </section>
             <div class="form-actions">
               <a href="#" class="form-link" id="back-to-step-1">← Back to schedule</a>
               <button type="submit" class="btn btn-primary" id="confirm-booking-btn">Confirm booking →</button>
@@ -165,17 +192,17 @@
           </div>
 
           <div class="summary-headline" id="details-headline">Court · Time</div>
-          <div class="summary-list">
+          <div class="summary-list" id="details-summary-list">
             <div class="summary-row"><span>Date</span><span class="value" id="details-date">—</span></div>
             <div class="summary-row"><span>Duration</span><span class="value">1 hour</span></div>
             <div class="summary-row"><span>Court rate</span><span class="value" id="details-rate">PHP 500</span></div>
             <div class="summary-row total"><span>Total to pay</span><span class="value" id="details-total">PHP 500</span></div>
           </div>
-
           <div class="summary-note">
             <span class="summary-note-icon">i</span>
-            <span>Keep your reservation code for check-in. Your payment status will be shown on your reservation.</span>
+            <span id="details-helper-text">Keep your reservation code for check-in. Your payment status will be shown on your reservation.</span>
           </div>
+
           <!-- Hidden fields kept for JS compatibility -->
           <span id="details-court" hidden></span>
           <span id="details-time" hidden></span>
@@ -232,7 +259,7 @@
 
             <div class="payment-summary">
               <div class="summary-head">Payment summary</div>
-              <div class="sum-row"><span>Court booking</span><span id="confirm-rate">PHP 500</span></div>
+              <div class="sum-row"><span id="confirm-rate-label">Court booking</span><span id="confirm-rate">PHP 500</span></div>
               <div class="sum-row total"><span>Total due</span><span id="confirm-total">PHP 500</span></div>
               <div class="payment-summary-note" id="confirmation-payment-note">Your booking is confirmed; payment is still outstanding.</div>
             </div>
@@ -259,25 +286,160 @@
         </div>
       </div>
     </div>
+
+    <!-- STEP 4: Open play details -->
+    <div class="booking-step-panel" data-panel="4">
+      <div class="details-intro">
+        <h1>Join open play session</h1>
+        <p>Enter your details to reserve your spot.</p>
+      </div>
+
+      <div class="booking-layout">
+        <div class="booking-card">
+          <form id="open-play-booking-form" class="form-grid" novalidate>
+            <div>
+              <div class="form-section-title">Your details</div>
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="op-guest_name">Your name</label>
+                  <input class="input-field" id="op-guest_name" name="guest_name" type="text" placeholder="Maria Santos" autocomplete="name" required>
+                </div>
+                <div class="form-group">
+                  <label for="op-guest_phone">Phone number</label>
+                  <input class="input-field" id="op-guest_phone" name="guest_phone" type="tel" placeholder="Enter your phone number" autocomplete="tel" required>
+                  <div class="helper-text">We'll use this only for updates about your session.</div>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="form-section-title">Payment method</div>
+              <div class="payment-options" role="radiogroup" aria-label="Payment method">
+                <label class="payment-option selected">
+                  <input type="radio" name="payment_method" value="cash" checked>
+                  <span class="radio-visual" aria-hidden="true"></span>
+                  <span class="option-copy">
+                    <span class="title">Cash at the court</span>
+                    <span class="desc">Pay at the front desk before your session.</span>
+                  </span>
+                  <span class="option-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>
+                  </span>
+                </label>
+                <label class="payment-option">
+                  <input type="radio" name="payment_method" value="online">
+                  <span class="radio-visual" aria-hidden="true"></span>
+                  <span class="option-copy">
+                    <span class="title">Online (GCash/Maya)</span>
+                    <span class="desc">Send your payment proof in reservation chat.</span>
+                  </span>
+                  <span class="option-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <a href="#" class="form-link" id="back-to-open-play-step-1">← Back to schedule</a>
+              <button type="submit" class="btn btn-primary" id="confirm-open-play-btn">Confirm booking →</button>
+            </div>
+          </form>
+        </div>
+
+        <aside class="summary-card warm">
+          <h3>Your open play session</h3>
+          <div class="court-illustration">
+            <svg class="court-svg" viewBox="0 0 260 170" aria-hidden="true">
+              <rect x="20" y="20" width="220" height="130" rx="4" class="court-outline"></rect>
+              <rect x="36" y="36" width="80" height="98" rx="2" class="court-lane" id="op-details-lane-1"></rect>
+              <rect x="144" y="36" width="80" height="98" rx="2" class="court-lane" id="op-details-lane-2"></rect>
+              <line x1="130" y1="28" x2="130" y2="142" class="court-net" stroke-dasharray="4 4"></line>
+              <line x1="36" y1="85" x2="116" y2="85" class="court-net" opacity="0.5"></line>
+              <line x1="144" y1="85" x2="224" y2="85" class="court-net" opacity="0.5"></line>
+            </svg>
+          </div>
+
+          <div class="summary-headline" id="op-details-headline">Open Play · Select a session</div>
+          <div class="summary-list">
+            <div class="summary-row"><span>Date</span><span class="value" id="op-details-date">—</span></div>
+            <div class="summary-row"><span>Time</span><span class="value" id="op-details-time">—</span></div>
+            <div class="summary-row"><span>Court</span><span class="value" id="op-details-courts">—</span></div>
+            <div class="summary-row"><span>Fee per person</span><span class="value" id="op-details-fee">—</span></div>
+            <div class="summary-row"><span>Players</span><span class="value" id="op-details-players">1</span></div>
+            <div class="summary-row"><span>Spots left</span><span class="value" id="op-details-spots">—</span></div>
+            <div class="summary-row" id="op-details-note-row" hidden><span>Note</span><span class="value" id="op-details-note"></span></div>
+            <div class="summary-row total"><span>Total to pay</span><span class="value" id="op-details-total">—</span></div>
+          </div>
+
+          <div class="summary-note">
+            <span class="summary-note-icon">i</span>
+            <span>Keep your reservation code for check-in. Show it at the front desk when you arrive.</span>
+          </div>
+          <span id="op-details-session" hidden></span>
+        </aside>
+      </div>
+    </div>
   </main>
 
   <footer class="site-footer" data-site-footer></footer>
 
   <script src="nav.js"></script>
   <script src="app.js"></script>
+  <script src="payment-qr.js"></script>
   <script>
-    const PAYMENT_RATE = 500;
+    function loadPersistedState() {
+      try {
+        const persisted = sessionStorage.getItem('pb_booking_state');
+        if (persisted) {
+          const parsed = JSON.parse(persisted);
+          if (parsed.selectedOpenPlaySessionId) {
+            state.selectedOpenPlaySessionId = parsed.selectedOpenPlaySessionId;
+            state.selectedCourtId = null;
+            state.selectedTime = null;
+          } else {
+            state.selectedCourtId = parsed.selectedCourtId || null;
+            state.selectedTime = parsed.selectedTime || null;
+          }
+          if (parsed.selectedDate) state.selectedDate = parsed.selectedDate;
+        }
+      } catch (e) { /* ignore */ }
+    }
+
+    function persistState() {
+      try {
+        sessionStorage.setItem('pb_booking_state', JSON.stringify({
+          selectedOpenPlaySessionId: state.selectedOpenPlaySessionId,
+          selectedCourtId: state.selectedCourtId,
+          selectedTime: state.selectedTime,
+          selectedDate: state.selectedDate
+        }));
+      } catch (e) { /* ignore */ }
+    }
+
+    function clearPersistedState() {
+      try { sessionStorage.removeItem('pb_booking_state'); } catch (e) { /* ignore */ }
+    }
+
     const state = {
       weekStart: new Date(),
       selectedDate: '',
       courts: [],
       bookings: [],
+      openPlaySessions: [],
+      openPlayLoading: false,
+      openPlayError: null,
       selectedCourtId: null,
       selectedTime: null,
+      selectedOpenPlaySessionId: null,
       step: 1,
       confirmation: null,
-      liveChannel: null
+      liveChannel: null,
+      openPlayChannel: null,
+      courtsChannel: null
     };
+
+    loadPersistedState();
 
     const stepPanels = [...document.querySelectorAll('.booking-step-panel')];
     const stepItems = [...document.querySelectorAll('.booking-step')];
@@ -289,17 +451,25 @@
     const formEl = document.getElementById('booking-form');
     const guestNameInput = document.getElementById('guest_name');
     const guestPhoneInput = document.getElementById('guest_phone');
+    const prevWeekBtn = document.getElementById('prev-week');
+    const nextWeekBtn = document.getElementById('next-week');
+
+    const MAX_ADVANCE_DAYS = 30;
 
     function formatMoney(value) {
       return `PHP ${Number(value || 0).toLocaleString('en-PH')}`;
     }
 
+    function getCourtRate(court) {
+      return Number(court?.rate_per_hour ?? 500);
+    }
+
     function setWeekStart(date) {
       const d = new Date(date);
-      const day = d.getDay();
+      const day = d.getUTCDay();
       const offset = (day === 0 ? -6 : 1 - day);
-      d.setHours(0, 0, 0, 0);
-      d.setDate(d.getDate() + offset);
+      d.setUTCHours(0, 0, 0, 0);
+      d.setUTCDate(d.getUTCDate() + offset);
       state.weekStart = d;
       if (!state.selectedDate) {
         state.selectedDate = formatDate(d);
@@ -308,12 +478,33 @@
 
     function formatDate(date) {
       const d = new Date(date);
-      d.setHours(0, 0, 0, 0);
-      return d.toISOString().split('T')[0];
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
     }
 
     function parseDate(dateStr) {
-      return new Date(dateStr + 'T00:00:00');
+      const [year, month, day] = dateStr.split('-').map(Number);
+      return new Date(year, month - 1, day);
+    }
+
+    function getCurrentWeekStart() {
+      const date = new Date(Date.now() + PHILIPPINES_UTC_OFFSET_MS);
+      const day = date.getUTCDay();
+      date.setUTCHours(0, 0, 0, 0);
+      date.setUTCDate(date.getUTCDate() + (day === 0 ? -6 : 1 - day));
+      return date;
+    }
+
+    function updateWeekNavigation() {
+      const currentWeekStart = getCurrentWeekStart();
+      const nextWeekStart = new Date(state.weekStart);
+      nextWeekStart.setUTCDate(nextWeekStart.getUTCDate() + 7);
+      const manilaNow = new Date(Date.now() + PHILIPPINES_UTC_OFFSET_MS);
+      const lastBookableDate = new Date(manilaNow.getTime() + MAX_ADVANCE_DAYS * 24 * 60 * 60 * 1000);
+      prevWeekBtn.disabled = state.weekStart <= currentWeekStart;
+      nextWeekBtn.disabled = nextWeekStart > parseDate(formatDate(lastBookableDate));
     }
 
     function fullDateLabel(dateStr) {
@@ -348,9 +539,38 @@
       return `${startF.display} ${startF.period}–${endF.display} ${endF.period}`;
     }
 
+    // Generate hourly slots between open_time and close_time (supports overnight)
+    function getAvailableSlots(openTime, closeTime) {
+      const slots = [];
+      const [openHour] = openTime.split(':').map(Number);
+      const [closeHour] = closeTime.split(':').map(Number);
+      let h = openHour;
+      while (true) {
+        slots.push(`${String(h).padStart(2, '0')}:00`);
+        if (h === closeHour) break;
+        h = (h + 1) % 24;
+      }
+      return slots;
+    }
+
     function shortDateLabel(dateStr) {
       const d = parseDate(dateStr);
       return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    function formatOpenPlayDate(dateStr) {
+      const d = parseDate(dateStr);
+      return d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    function formatOpenPlayTimeRange(startTime, endTime) {
+      const formatTime = (time) => {
+        const [hour, minute] = String(time).split(':').map(Number);
+        const period = hour >= 12 ? 'PM' : 'AM';
+        const displayHour = hour % 12 || 12;
+        return `${displayHour}:${String(minute).padStart(2, '0')} ${period}`;
+      };
+      return `${formatTime(startTime)} - ${formatTime(endTime)}`;
     }
 
     function updateStepper(step) {
@@ -391,46 +611,114 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    function updateSummaryDisplay() {
-      const court = state.courts.find((c) => c.id === state.selectedCourtId) || null;
-      const dateObj = state.selectedDate ? parseDate(state.selectedDate) : null;
-      const timeLabel = state.selectedTime ? formatSlotLabel(state.selectedTime) : '—';
-      const details = {
-        court: court ? court.name : '—',
-        date: dateObj ? shortDateLabel(state.selectedDate) : '—',
-        time: timeLabel,
-        total: state.selectedCourtId && state.selectedTime ? formatMoney(PAYMENT_RATE) : 'PHP 0'
-      };
+function updateSummaryDisplay() {
+  const isOpenPlay = !!state.selectedOpenPlaySessionId;
 
-      document.getElementById('summary-court').textContent = details.court;
-      document.getElementById('summary-date').textContent = details.date;
-      document.getElementById('summary-time').textContent = details.time;
-      document.getElementById('summary-total').textContent = details.total;
+  // Open play summary
+  if (isOpenPlay) {
+    const session = state.openPlaySessions.find((s) => s.id === state.selectedOpenPlaySessionId);
+    if (session) {
+      const courtsList = session.court_ids?.map((id) => {
+        const c = state.courts.find((ct) => String(ct.id) === String(id));
+        return c ? c.name : 'Court unavailable';
+      }).join(', ') || 'Court unavailable';
+      const currentCount = session.signup_count || 0;
+      const maxPlayers = session.max_players || 0;
+      const spotsLeft = Math.max(0, maxPlayers - currentCount);
+      const fee = Number(session.fee_per_person || 0);
+      const dateLabel = formatOpenPlayDate(session.date);
+      const timeLabel = formatOpenPlayTimeRange(session.start_time, session.end_time);
 
-      document.getElementById('details-court').textContent = details.court;
-      document.getElementById('details-date').textContent = details.date;
-      document.getElementById('details-time').textContent = details.time;
-      document.getElementById('details-rate').textContent = formatMoney(PAYMENT_RATE);
-      document.getElementById('details-total').textContent = details.total === 'PHP 0' ? formatMoney(PAYMENT_RATE) : details.total;
-      document.getElementById('details-headline').textContent =
-        court && state.selectedTime ? `${details.court} · ${details.time}` : 'Select a court & time';
+      // Step 1 aside
+      document.getElementById('summary-headline').textContent = `Open play · ${dateLabel}`;
+      document.getElementById('summary-court').textContent = courtsList;
+      document.getElementById('summary-date').textContent = dateLabel;
+      document.getElementById('summary-time').textContent = timeLabel;
+      document.getElementById('summary-total').textContent = formatMoney(fee);
 
-      const lane1 = document.getElementById('court-lane-1');
-      const lane2 = document.getElementById('court-lane-2');
-      const lane1b = document.getElementById('details-lane-1');
-      const lane2b = document.getElementById('details-lane-2');
+      // Step 2 aside
+      document.getElementById('details-court').textContent = courtsList;
+      document.getElementById('details-time').textContent = timeLabel;
+      document.getElementById('details-headline').textContent = `Open play · ${dateLabel}`;
 
-      const activeIndex = court ? (state.courts.findIndex((c) => c.id === court.id) % 2) : -1;
-      [lane1, lane2, lane1b, lane2b].forEach((lane) => lane && lane.classList.remove('active'));
-      if (court && activeIndex >= 0) {
-        const activeLane = activeIndex === 0 ? lane1 : lane2;
-        const activeLaneB = activeIndex === 0 ? lane1b : lane2b;
-        activeLane && activeLane.classList.add('active');
-        activeLaneB && activeLaneB.classList.add('active');
+      const listEl = document.getElementById('details-summary-list');
+      if (listEl) {
+        listEl.innerHTML = `
+          <div class="summary-row"><span>Court</span><span class="value">${escapeHtml(courtsList)}</span></div>
+          <div class="summary-row"><span>Date</span><span class="value">${escapeHtml(dateLabel)}</span></div>
+          <div class="summary-row"><span>Time</span><span class="value">${escapeHtml(timeLabel)}</span></div>
+          <div class="summary-row"><span>Fee per person</span><span class="value">${formatMoney(fee)}</span></div>
+          <div class="summary-row"><span>Players</span><span class="value">1</span></div>
+          <div class="summary-row"><span>Spots left</span><span class="value">${spotsLeft} of ${maxPlayers}</span></div>
+          ${session.note ? `<div class="summary-row"><span>Note</span><span class="value">${escapeHtml(session.note)}</span></div>` : ''}
+          <div class="summary-row total"><span>Total to pay</span><span class="value">${formatMoney(fee)}</span></div>
+        `;
       }
-
-      continueBtn.disabled = !(state.selectedCourtId && state.selectedTime);
+      document.getElementById('op-details-headline').textContent = `Open play · ${dateLabel}`;
+      document.getElementById('op-details-date').textContent = dateLabel;
+      document.getElementById('op-details-time').textContent = timeLabel;
+      document.getElementById('op-details-courts').textContent = courtsList;
+      document.getElementById('op-details-fee').textContent = formatMoney(fee);
+      document.getElementById('op-details-players').textContent = '1';
+      document.getElementById('op-details-spots').textContent = `${spotsLeft} of ${maxPlayers}`;
+      document.getElementById('op-details-total').textContent = formatMoney(fee);
+      const openPlayNote = document.getElementById('op-details-note-row');
+      if (openPlayNote) {
+        openPlayNote.hidden = !session.note;
+        document.getElementById('op-details-note').textContent = session.note || '';
+      }
+      const helper = document.getElementById('details-helper-text');
+      if (helper) helper.textContent = 'Keep your reservation code for check-in. Show it at the front desk when you arrive.';
     }
+    return;
+  }
+
+  // Private booking summary (unchanged from original)
+  const court = state.courts.find((c) => c.id === state.selectedCourtId) || null;
+  const courtRate = getCourtRate(court);
+  const dateObj = state.selectedDate ? parseDate(state.selectedDate) : null;
+  const timeLabel = state.selectedTime ? formatSlotLabel(state.selectedTime) : '—';
+  const details = {
+    court: court ? court.name : '—',
+    date: dateObj ? shortDateLabel(state.selectedDate) : '—',
+    time: timeLabel,
+    total: state.selectedCourtId && state.selectedTime ? formatMoney(courtRate) : 'PHP 0'
+  };
+
+  document.getElementById('summary-court').textContent = details.court;
+  document.getElementById('summary-headline').textContent = 'Your court time';
+  document.getElementById('summary-date').textContent = details.date;
+  document.getElementById('summary-time').textContent = details.time;
+  document.getElementById('summary-total').textContent = details.total;
+
+  document.getElementById('details-court').textContent = details.court;
+  document.getElementById('details-date').textContent = details.date;
+  document.getElementById('details-time').textContent = details.time;
+  document.getElementById('details-rate').textContent = formatMoney(courtRate);
+  document.getElementById('details-total').textContent = details.total === 'PHP 0' ? formatMoney(courtRate) : details.total;
+  document.getElementById('payment-qr-amount').textContent = document.getElementById('details-total').textContent;
+  document.getElementById('details-headline').textContent =
+    court && state.selectedTime ? `${details.court} · ${details.time}` : 'Select a court & time';
+
+  const lane1 = document.getElementById('court-lane-1');
+  const lane2 = document.getElementById('court-lane-2');
+  const lane1b = document.getElementById('details-lane-1');
+  const lane2b = document.getElementById('details-lane-2');
+
+  const activeIndex = court ? (state.courts.findIndex((c) => c.id === court.id) % 2) : -1;
+  [lane1, lane2, lane1b, lane2b].forEach((lane) => lane && lane.classList.remove('active'));
+  if (court && activeIndex >= 0) {
+    const activeLane = activeIndex === 0 ? lane1 : lane2;
+    const activeLaneB = activeIndex === 0 ? lane1b : lane2b;
+    activeLane && activeLane.classList.add('active');
+    activeLaneB && activeLaneB.classList.add('active');
+  }
+
+  continueBtn.disabled = !(state.selectedCourtId
+    && state.selectedTime
+    && state.selectedDate
+    && isWithinBookingWindow(state.selectedDate, state.selectedTime));
+}
 
     function renderDateStrip() {
       const dates = [];
@@ -442,12 +730,16 @@
       }
 
       dateStripEl.innerHTML = dates.map((date) => {
-        const isSelected = formatDate(date) === state.selectedDate;
+        const dateStr = formatDate(date);
+        const isSelected = dateStr === state.selectedDate;
         const labels = dateChip(date);
+        // Check for open play sessions on this date (upcoming only)
+        const hasOpenPlay = state.openPlaySessions.some((s) => s.date === dateStr && s.status === 'upcoming');
         return `
-          <button class="date-pill ${isSelected ? 'selected' : ''}" type="button" data-date="${formatDate(date)}" aria-pressed="${isSelected}">
+          <button class="date-pill ${isSelected ? 'selected' : ''} ${hasOpenPlay ? 'has-open-play' : ''}" type="button" data-date="${dateStr}" aria-pressed="${isSelected}" ${hasOpenPlay ? 'aria-label="Open play available"' : ''}>
             <span class="day">${labels.day}</span>
             <span class="date-num">${labels.date}</span>
+            ${hasOpenPlay ? '<span class="open-play-dot" aria-hidden="true"></span>' : ''}
           </button>
         `;
       }).join('');
@@ -457,39 +749,203 @@
       document.querySelectorAll('.date-pill').forEach((pill) => {
         pill.addEventListener('click', () => {
           state.selectedDate = pill.dataset.date;
+          state.selectedCourtId = null;
+          state.selectedTime = null;
+          state.selectedOpenPlaySessionId = null;
+          state.openPlaySessions = [];
+          state.openPlayLoading = true;
+          state.openPlayError = null;
+          persistState();
           renderDateStrip();
           renderAvailableSlots();
           updateSummaryDisplay();
+          setupRealtimeSchedule();
+          setupRealtimeOpenPlay();
+          fetchOpenPlaySessions(state.selectedDate)
+            .then((sessions) => {
+              if (state.selectedDate !== pill.dataset.date) return;
+              state.openPlaySessions = sessions.filter((session) => session.status === 'upcoming');
+              state.openPlayLoading = false;
+              state.openPlayError = null;
+              renderDateStrip();
+              renderAvailableSlots();
+            })
+            .catch((error) => {
+              if (state.selectedDate !== pill.dataset.date) return;
+              state.openPlayLoading = false;
+              state.openPlayError = error.message || 'Failed to load sessions';
+              renderAvailableSlots();
+              showAlert('Unable to load open play sessions: ' + error.message, 'error');
+            });
         });
       });
     }
 
     function renderAvailableSlots() {
       const selectedDateStr = state.selectedDate || formatDate(new Date());
-      slotTitleEl.textContent = `${fullDateLabel(selectedDateStr)} · Pick a slot`;
+      slotTitleEl.textContent = `${fullDateLabel(selectedDateStr)} \u00b7 Pick a slot`;
 
       const bookedSet = new Set();
       state.bookings
-        .filter((booking) => booking.date === selectedDateStr)
+        .filter((booking) => booking.date === selectedDateStr && booking.status !== 'cancelled')
         .forEach((booking) => bookedSet.add(`${booking.court_id}-${booking.time_slot}`));
+
+      // Build set of court-time slots blocked by open play sessions
+      const openPlayBlockedSet = new Set();
+      const openPlaySessionsForDate = state.openPlaySessions.filter((s) => s.date === selectedDateStr && s.status === 'upcoming');
+      openPlaySessionsForDate.forEach((session) => {
+        session.court_ids?.forEach((courtId) => {
+          // Block all time slots that overlap with the open play session
+          const slots = getAvailableSlots('00:00', '23:00');
+          slots.forEach((time) => {
+            const slotStart = Number(time.split(':')[0]);
+            const slotEnd = slotStart + 1;
+            const sessionStart = Number(session.start_time.split(':')[0]);
+            const sessionEnd = Number(session.end_time.split(':')[0]);
+            if (slotStart < sessionEnd && slotEnd > sessionStart) {
+              openPlayBlockedSet.add(`${courtId}-${time}`);
+            }
+          });
+        });
+      });
 
       if (!state.courts.length) {
         slotGroupsEl.innerHTML = '<div class="empty-state"><div class="empty-state-title">No courts available</div><div class="empty-state-desc">Please contact the venue.</div></div>';
         return;
       }
 
-      // Show morning slots prominently to match the design; keep full day available
-      const slots = ['06:00', '07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00'];
+      // Default slots (24 hours)
+      const defaultSlots = ['00:00', '01:00', '02:00', '03:00', '04:00', '05:00', '06:00', '07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00'];
 
-      slotGroupsEl.innerHTML = state.courts.map((court) => {
-        const buttons = slots.map((time) => {
+      // Build HTML parts
+      const parts = [];
+
+      // Open play sessions section
+      if (state.openPlayLoading) {
+        parts.push(`
+          <div class="open-play-section">
+            <div class="open-play-section-header">
+              <h3 class="open-play-section-title">Open play</h3>
+              <p class="open-play-section-desc">Drop in, pay a small fee, and rotate into games with other players. No court booking needed.</p>
+            </div>
+            <div class="open-play-loading">
+              <div class="loading-spinner" style="margin: 0 auto 12px;"></div>
+              <div>Loading open play sessions...</div>
+            </div>
+          </div>
+        `);
+      } else if (state.openPlayError) {
+        parts.push(`
+          <div class="open-play-section">
+            <div class="open-play-section-header">
+              <h3 class="open-play-section-title">Open play</h3>
+              <p class="open-play-section-desc">Drop in, pay a small fee, and rotate into games with other players. No court booking needed.</p>
+            </div>
+            <div class="open-play-error">
+              <div>Unable to load open play sessions: ${escapeHtml(state.openPlayError)}</div>
+              <button type="button" class="btn btn-outline btn-sm" id="retry-open-play">Retry</button>
+            </div>
+          </div>
+        `);
+      } else if (openPlaySessionsForDate.length > 0) {
+        // Compute current date/time in Philippine time (UTC+8)
+        const manilaNow = new Date(Date.now() + PHILIPPINES_UTC_OFFSET_MS);
+        const manilaDateStr = formatDate(manilaNow);
+        const manilaTimeStr = `${String(manilaNow.getUTCHours()).padStart(2, '0')}:${String(manilaNow.getUTCMinutes()).padStart(2, '0')}`;
+
+        const openPlayHtml = openPlaySessionsForDate.map((session) => {
+          const courtsList = session.court_ids?.map((id) => {
+            const c = state.courts.find((ct) => String(ct.id) === String(id));
+            return c ? c.name : 'Court unavailable';
+          }) || [];
+          const currentCount = session.signup_count || 0;
+          const maxPlayers = session.max_players || 0;
+          const spotsLeft = Math.max(0, maxPlayers - currentCount);
+          const isFull = spotsLeft === 0;
+          const isPast = session.date < manilaDateStr ||
+            (session.date === manilaDateStr && session.end_time <= manilaTimeStr);
+          
+          // Determine status
+          let statusClass = 'open';
+          let statusLabel = 'Open';
+          if (isPast) {
+            statusClass = 'past';
+            statusLabel = 'Past';
+          } else if (isFull) {
+            statusClass = 'full';
+            statusLabel = 'Full';
+          } else if (maxPlayers > 0 && currentCount / maxPlayers >= 0.8) {
+            statusClass = 'almost-full';
+            statusLabel = 'Almost full';
+          }
+
+          const progressPct = maxPlayers > 0 ? Math.round((currentCount / maxPlayers) * 100) : 0;
+          const courtsHtml = courtsList.map((name) => `<span class="court-chip">${escapeHtml(name)}</span>`).join('');
+
+          return `
+            <article class="open-play-session-card ${isPast ? 'past' : ''}" data-session-id="${escapeHtml(session.id)}">
+              <div class="open-play-card-header">
+                <span class="open-play-time">${escapeHtml(formatOpenPlayTimeRange(session.start_time, session.end_time))}</span>
+                <span class="status-pill ${statusClass}" aria-label="Status: ${statusLabel}">${escapeHtml(statusLabel)}</span>
+              </div>
+              <div class="open-play-courts" role="group" aria-label="Courts">${courtsHtml}</div>
+              <div class="open-play-card-meta">
+                <span class="open-play-fee">${escapeHtml(formatMoney(session.fee_per_person || 0))} / person</span>
+                ${session.note ? `<span class="open-play-note">${escapeHtml(session.note)}</span>` : ''}
+              </div>
+              <div class="capacity-bar-wrap" role="group" aria-label="Session capacity">
+                <div class="capacity-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${maxPlayers}" aria-valuenow="${currentCount}">
+                  <div class="capacity-fill" style="width: ${progressPct}%"></div>
+                </div>
+                <span class="capacity-text">${currentCount} / ${maxPlayers} players \u00b7 ${spotsLeft} spot${spotsLeft !== 1 ? 's' : ''} left</span>
+              </div>
+              <button class="btn btn-primary join-open-play-btn"
+                      data-session-id="${session.id}"
+                      ${isFull || isPast ? 'disabled' : ''}
+                      aria-disabled="${isFull || isPast ? 'true' : 'false'}"
+                      aria-label="${isFull ? 'Session is full' : isPast ? 'Session has ended' : 'Join open play session'}">
+                ${isFull ? 'Full' : isPast ? 'Session ended' : 'Join open play'}
+              </button>
+            </article>
+          `;
+        }).join('');
+
+        parts.push(`
+          <div class="open-play-section">
+            <div class="open-play-section-header">
+              <h3 class="open-play-section-title">Open play</h3>
+              <p class="open-play-section-desc">Drop in, pay a small fee, and rotate into games with other players. No court booking needed.</p>
+            </div>
+            ${openPlayHtml}
+          </div>
+        `);
+      }
+
+      // Regular court slots
+      const courtGroupsHtml = state.courts.map((court) => {
+        // Compute slots from open_time/close_time (fallback to default if not set)
+        const openTime = court.open_time || '16:00';
+        const closeTime = court.close_time || '02:00';
+        const courtSlots = getAvailableSlots(openTime, closeTime);
+        const buttons = courtSlots.map((time) => {
           const isBooked = bookedSet.has(`${court.id}-${time}`);
-          const isSelected = state.selectedCourtId === court.id && state.selectedTime === time;
+          const isOpenPlayBlocked = openPlayBlockedSet.has(`${court.id}-${time}`);
+          const slotDateTime = new Date(`${selectedDateStr}T${time}:00+08:00`);
+          const isPastSlot = slotDateTime.getTime() <= Date.now();
+          const isFutureBeyondLimit = slotDateTime.getTime() > Date.now() + MAX_ADVANCE_DAYS * 24 * 60 * 60 * 1000;
+          const isSelected = state.selectedCourtId === court.id
+            && state.selectedTime === time
+            && !isPastSlot
+            && !isFutureBeyondLimit;
+          const isDisabled = isBooked || isOpenPlayBlocked || isPastSlot || isFutureBeyondLimit;
           let status = 'Available';
-          if (isBooked) status = 'Unavailable';
+          if (isPastSlot) status = 'Past';
+          else if (isFutureBeyondLimit) status = 'Too far';
+          else if (isBooked) status = 'Unavailable';
+          else if (isOpenPlayBlocked) status = 'Open play';
           else if (isSelected) status = 'Selected';
           return `
-            <button class="slot-button ${isSelected ? 'selected' : ''}" type="button" data-court-id="${court.id}" data-time="${time}" ${isBooked ? 'disabled' : ''}>
+            <button class="slot-button ${isSelected ? 'selected' : ''}" type="button" data-court-id="${court.id}" data-time="${time}" ${isDisabled ? 'disabled' : ''} aria-disabled="${isDisabled ? 'true' : 'false'}" aria-label="${status} at ${formatSlotLabel(time)}">
               <span>${formatSlotLabel(time)}</span>
               <span class="slot-status">${status}</span>
             </button>
@@ -500,23 +956,63 @@
           <div class="court-group">
             <div class="court-group-header">
               <span class="court-group-title">${escapeHtml(court.name)}</span>
-              <span class="court-group-rate">PHP ${PAYMENT_RATE} / hour</span>
+              <span class="court-group-rate">${formatMoney(getCourtRate(court))} / hour</span>
             </div>
             <div class="time-slot-row">${buttons}</div>
           </div>
         `;
       }).join('');
 
+      parts.push(courtGroupsHtml);
+      slotGroupsEl.innerHTML = parts.join('');
+
+      // Event listeners for court slot buttons
       slotGroupsEl.querySelectorAll('.slot-button').forEach((button) => {
         button.addEventListener('click', () => {
-          state.selectedCourtId = Number(button.dataset.courtId);
+          state.selectedOpenPlaySessionId = null;
+          state.selectedCourtId = button.dataset.courtId;
           state.selectedTime = button.dataset.time;
+          persistState();
           button.classList.add('is-pulse');
           setTimeout(() => button.classList.remove('is-pulse'), 220);
           renderAvailableSlots();
           updateSummaryDisplay();
         });
       });
+
+      // Event listeners for join open play buttons
+      slotGroupsEl.querySelectorAll('.join-open-play-btn:not(:disabled)').forEach((button) => {
+        button.addEventListener('click', () => {
+          state.selectedCourtId = null;
+          state.selectedTime = null;
+          state.selectedOpenPlaySessionId = button.dataset.sessionId;
+          persistState();
+          goToOpenPlayStep();
+        });
+      });
+
+      // Retry button for open play error
+      const retryBtn = slotGroupsEl.querySelector('#retry-open-play');
+      if (retryBtn) {
+        retryBtn.addEventListener('click', () => {
+          state.openPlayLoading = true;
+          state.openPlayError = null;
+          renderAvailableSlots();
+          fetchOpenPlaySessions(state.selectedDate)
+            .then((sessions) => {
+              state.openPlaySessions = sessions.filter((session) => session.status === 'upcoming');
+              state.openPlayLoading = false;
+              state.openPlayError = null;
+              renderAvailableSlots();
+            })
+            .catch((error) => {
+              state.openPlayLoading = false;
+              state.openPlayError = error.message || 'Failed to load sessions';
+              renderAvailableSlots();
+              showAlert('Unable to load open play sessions: ' + error.message, 'error');
+            });
+        });
+      }
     }
 
     function escapeHtml(value) {
@@ -526,14 +1022,26 @@
     }
 
     async function loadCourtsAndSchedule() {
+      state.openPlayLoading = true;
+      state.openPlayError = null;
       try {
         state.courts = await fetchCourts();
         const bookings = await fetchBookingsForDate(state.selectedDate || formatDate(new Date()));
         state.bookings = bookings;
+
+        // Fetch open play sessions for the selected date
+        const openPlaySessions = await fetchOpenPlaySessions(state.selectedDate || formatDate(new Date()));
+        state.openPlaySessions = openPlaySessions.filter((s) => s.status === 'upcoming');
+        state.openPlayLoading = false;
+        state.openPlayError = null;
+
         renderDateStrip();
         renderAvailableSlots();
         updateSummaryDisplay();
+        setupRealtimeSchedule();
       } catch (err) {
+        state.openPlayLoading = false;
+        state.openPlayError = err.message || 'Failed to load schedule';
         slotGroupsEl.innerHTML = `<div class="empty-state"><div class="empty-state-title">Unable to load schedule</div><div class="empty-state-desc">${escapeHtml(err.message)}</div></div>`;
       }
     }
@@ -544,26 +1052,51 @@
       const date = params.get('date');
       const time = params.get('time_slot');
       if (courtId && date && time) {
-        state.selectedCourtId = Number(courtId);
+        state.selectedCourtId = courtId;
         state.selectedDate = date;
         state.selectedTime = time;
       }
     }
 
     function setupRealtimeSchedule() {
-      if (!supabaseClient) return;
-      state.liveChannel = supabaseClient
-        .channel('schedule-live')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, () => {
-          fetchBookingsForDate(state.selectedDate || formatDate(new Date()))
-            .then((bookings) => {
-              state.bookings = bookings;
-              renderAvailableSlots();
-              updateSummaryDisplay();
-            })
-            .catch(() => {});
-        })
-        .subscribe();
+      if (state.liveChannel) state.liveChannel();
+      state.liveChannel = firebaseDb.collection('availability')
+        .where('date', '==', state.selectedDate || formatDate(new Date()))
+        .onSnapshot((snapshot) => {
+          state.bookings = snapshot.docs.map((doc) => doc.data());
+          renderAvailableSlots();
+          updateSummaryDisplay();
+        }, (error) => showAlert('Live availability failed: ' + error.message, 'error'));
+    }
+
+    function setupRealtimeOpenPlay() {
+      if (state.openPlayChannel) state.openPlayChannel();
+      state.openPlayChannel = firebaseDb.collection('open_play_sessions')
+        .where('date', '==', state.selectedDate || formatDate(new Date()))
+        .onSnapshot((snapshot) => {
+          state.openPlaySessions = snapshot.docs
+            .map(firestoreData)
+            .filter((session) => session.status === 'upcoming');
+          if (state.selectedOpenPlaySessionId
+              && !state.openPlaySessions.some((session) => session.id === state.selectedOpenPlaySessionId)) {
+            state.selectedOpenPlaySessionId = null;
+          }
+          renderDateStrip();
+          renderAvailableSlots();
+          updateSummaryDisplay();
+        }, (error) => showAlert('Live open play availability failed: ' + error.message, 'error'));
+    }
+
+    function setupRealtimeCourts() {
+      if (state.courtsChannel) state.courtsChannel();
+      state.courtsChannel = firebaseDb.collection('courts')
+        .where('active', '==', true)
+        .orderBy('name')
+        .onSnapshot((snapshot) => {
+          state.courts = snapshot.docs.map(firestoreData);
+          renderAvailableSlots();
+          updateSummaryDisplay();
+        }, (error) => showAlert('Live courts failed: ' + error.message, 'error'));
     }
 
     function setPaymentSelection() {
@@ -586,31 +1119,43 @@
       const statusText = 'Awaiting payment';
       const timeLabel = formatSlotLabel(booking.time_slot || state.selectedTime);
       const courtName = booking.courts?.name || 'Court';
+      const hourlyRate = Number(booking.hourly_rate || booking.court_rate || 500);
+      const totalPrice = Number(booking.total_price || hourlyRate);
       const instructions = paymentMethod === 'cash'
         ? 'Pay cash at the court, or send an online payment with GCash/Maya and share your proof in reservation chat.'
         : 'Send your payment via GCash or Maya and share your proof in reservation chat.';
 
-      document.getElementById('reservation-code').textContent = booking.booking_code;
+      document.getElementById('reservation-code').textContent = booking.id;
       document.getElementById('confirmation-status-text').textContent = statusText;
       document.getElementById('confirm-player').textContent = booking.guest_name;
       document.getElementById('confirm-court').textContent = `${courtName} · ${timeLabel}`;
       document.getElementById('confirm-date').textContent = shortDateLabel(booking.date);
       document.getElementById('confirm-duration').textContent = '1 hour of court time';
-      document.getElementById('confirm-rate').textContent = formatMoney(PAYMENT_RATE);
-      document.getElementById('confirm-total').textContent = formatMoney(PAYMENT_RATE);
+      document.getElementById('confirm-rate').textContent = formatMoney(hourlyRate);
+      document.getElementById('confirm-total').textContent = formatMoney(totalPrice);
       document.getElementById('confirmation-instructions').textContent = instructions;
-      document.getElementById('view-reservation-btn').href = `my-reservation.html?ref=${encodeURIComponent(booking.booking_code)}`;
+      document.getElementById('view-reservation-btn').href = `my-reservation.html?ref=${encodeURIComponent(booking.id)}`;
 
       if (window.PBNav) window.PBNav.render();
     }
 
     async function handleSubmit(e) {
       e.preventDefault();
+      const bookingType = e.currentTarget.id === 'open-play-booking-form'
+        || !!state.selectedOpenPlaySessionId
+        ? 'open_play'
+        : 'private';
+      if (bookingType === 'open_play') {
+        return handleOpenPlaySubmit(e);
+      }
       const guestName = guestNameInput.value.trim();
       const guestPhone = guestPhoneInput.value.trim();
       const paymentMethod = formEl.querySelector('input[name="payment_method"]:checked')?.value || 'cash';
 
-      if (!guestName || !guestPhone || !state.selectedCourtId || !state.selectedTime || !state.selectedDate) {
+      if (!guestName || guestName.length > 100
+          || !/^[0-9+\-\s]{7,30}$/.test(guestPhone)
+          || !state.selectedCourtId || !state.selectedTime || !state.selectedDate
+          || !isWithinBookingWindow(state.selectedDate, state.selectedTime)) {
         showAlert('Please choose a slot and complete your details.', 'error');
         return;
       }
@@ -637,45 +1182,78 @@
           guest_name: guestName,
           guest_phone: guestPhone,
           payment_method: paymentMethod,
-          time_slot: state.selectedTime
+          time_slot: state.selectedTime,
+          // Price snapshot from booking
+          hourly_rate: booking.hourly_rate,
+          total_price: booking.total_price
         };
 
         try {
-          localStorage.setItem('pb_guest', JSON.stringify({ name: guestName, reservation_code: booking.booking_code }));
+          localStorage.setItem('pb_guest', JSON.stringify({ name: guestName, reservation_code: booking.id }));
         } catch (error) { /* ignore */ }
 
+        clearPersistedState();
         hideLoading(submitBtn);
         renderConfirmation();
         goToStep(3);
       } catch (err) {
         hideLoading(submitBtn);
-        showAlert('Booking failed: ' + err.message, 'error');
+        if (err.message && err.message.includes('just booked')) {
+          showAlert('This time slot was just booked by someone else. Please choose another.', 'error');
+          await loadCourtsAndSchedule();
+        } else {
+          showAlert('Booking failed: ' + err.message, 'error');
+        }
       }
     }
 
     function attachListeners() {
       document.getElementById('prev-week').addEventListener('click', () => {
         const d = new Date(state.weekStart);
-        d.setDate(d.getDate() - 7);
+        d.setUTCDate(d.getUTCDate() - 7);
+        if (d < getCurrentWeekStart()) {
+          return;
+        }
         setWeekStart(d);
         state.selectedDate = formatDate(d);
+        state.selectedCourtId = null;
+        state.selectedTime = null;
+        state.selectedOpenPlaySessionId = null;
+        persistState();
         renderDateStrip();
         renderAvailableSlots();
         updateSummaryDisplay();
+        setupRealtimeSchedule();
+        setupRealtimeOpenPlay();
+        updateWeekNavigation();
       });
 
       document.getElementById('next-week').addEventListener('click', () => {
         const d = new Date(state.weekStart);
-        d.setDate(d.getDate() + 7);
+        d.setUTCDate(d.getUTCDate() + 7);
+        const manilaNow = new Date(Date.now() + PHILIPPINES_UTC_OFFSET_MS);
+        const lastBookableDate = new Date(manilaNow.getTime() + MAX_ADVANCE_DAYS * 24 * 60 * 60 * 1000);
+        if (parseDate(formatDate(d)) > parseDate(formatDate(lastBookableDate))) {
+          return;
+        }
         setWeekStart(d);
         state.selectedDate = formatDate(d);
+        state.selectedCourtId = null;
+        state.selectedTime = null;
+        state.selectedOpenPlaySessionId = null;
+        persistState();
         renderDateStrip();
         renderAvailableSlots();
         updateSummaryDisplay();
+        setupRealtimeSchedule();
+        setupRealtimeOpenPlay();
+        updateWeekNavigation();
       });
 
       continueBtn.addEventListener('click', () => {
         if (!state.selectedCourtId || !state.selectedTime) return;
+        state.selectedOpenPlaySessionId = null;
+        persistState();
         updateFormSummary();
         goToStep(2);
       });
@@ -704,7 +1282,7 @@
       });
 
       document.getElementById('save-receipt-btn').addEventListener('click', () => {
-        const code = state.confirmation?.booking_code;
+        const code = state.confirmation?.id;
         if (code) {
           window.location.href = `receipt.html?ref=${encodeURIComponent(code)}`;
         } else {
@@ -713,27 +1291,155 @@
       });
     }
 
+    // Open play functions
+    function goToOpenPlayStep() {
+      const session = state.openPlaySessions.find((s) => s.id === state.selectedOpenPlaySessionId);
+      if (!session) {
+        showAlert('Session not found.', 'error');
+        return;
+      }
+      state.selectedDate = session.date;
+      state.selectedCourtId = null;
+      state.selectedTime = null;
+      persistState();
+      updateSummaryDisplay();
+
+      // Update stepper - go to step 2 (Your details) for open play
+      goToStep(2);
+    }
+
+    async function handleOpenPlaySubmit(e) {
+      e.preventDefault();
+      const guestName = guestNameInput.value.trim();
+      const guestPhone = guestPhoneInput.value.trim();
+      const paymentMethod = formEl.querySelector('input[name="payment_method"]:checked')?.value;
+      const sessionId = state.selectedOpenPlaySessionId;
+
+      if (!guestName || guestName.length > 100
+          || !/^[0-9+\-\s]{7,30}$/.test(guestPhone)
+          || !sessionId || !['cash', 'online'].includes(paymentMethod)) {
+        showAlert('Please complete your details.', 'error');
+        return;
+      }
+
+      const submitBtn = document.getElementById('confirm-booking-btn');
+      showLoading(submitBtn);
+
+      try {
+        const signup = await joinOpenPlaySession(sessionId, {
+          guest_name: guestName,
+          guest_phone: guestPhone,
+          payment_method: paymentMethod
+        });
+
+        const session = state.openPlaySessions.find((s) => s.id === sessionId);
+        state.confirmation = {
+          ...signup,
+          session,
+          guest_name: guestName,
+          guest_phone: guestPhone,
+          payment_method: paymentMethod,
+          // Mark as open play type
+          type: 'open_play'
+        };
+
+        try {
+          localStorage.setItem('pb_guest', JSON.stringify({ name: guestName, reservation_code: signup.id }));
+        } catch (error) { /* ignore */ }
+
+        clearPersistedState();
+        hideLoading(submitBtn);
+        renderOpenPlayConfirmation();
+        goToStep(3);
+      } catch (err) {
+        hideLoading(submitBtn);
+        const alreadyFull = err.message && err.message.toLowerCase().includes('full');
+        let latestSession;
+        try {
+          latestSession = await fetchOpenPlaySessionById(sessionId);
+        } catch (refreshError) {
+          console.error('[open-play] Failed to refresh session after signup error:', refreshError);
+          if (alreadyFull) {
+            showAlert('This session is full.', 'error');
+          } else {
+            showAlert('Booking failed: ' + err.message, 'error');
+          }
+          return;
+        }
+
+        if (latestSession) {
+          const sessionIndex = state.openPlaySessions.findIndex((session) => session.id === sessionId);
+          if (sessionIndex >= 0) state.openPlaySessions[sessionIndex] = latestSession;
+          updateSummaryDisplay();
+        }
+
+        if (alreadyFull || (latestSession
+            && latestSession.signup_count >= latestSession.max_players)) {
+          showAlert('This session is full.', 'error');
+        } else {
+          showAlert('Booking failed: ' + err.message, 'error');
+        }
+      }
+    }
+
+    function renderOpenPlayConfirmation() {
+      const signup = state.confirmation;
+      if (!signup) return;
+
+      const session = signup.session || state.openPlaySessions.find((s) => s.id === signup.session_id);
+      const timeLabel = session ? formatOpenPlayTimeRange(session.start_time, session.end_time) : '—';
+      const courtsList = session?.court_ids?.map((id) => {
+        const c = state.courts.find((ct) => String(ct.id) === String(id));
+        return c ? c.name : 'Court unavailable';
+      }).join(', ') || 'Court unavailable';
+      const paymentMethod = signup.payment_method;
+      const instructions = paymentMethod === 'cash'
+        ? 'Pay cash at the court, or send an online payment with GCash/Maya and share your proof in reservation chat.'
+        : 'Send your payment via GCash or Maya and share your proof in reservation chat.';
+
+      document.getElementById('reservation-code').textContent = signup.id;
+      document.getElementById('confirmation-status-text').textContent = 'Awaiting payment';
+      document.getElementById('confirm-player').textContent = signup.guest_name;
+      document.getElementById('confirm-court').textContent = `Open Play · ${timeLabel} @ ${courtsList}`;
+      document.getElementById('confirm-date').textContent = shortDateLabel(signup.session_id ? (session?.date || '') : '');
+      document.getElementById('confirm-duration').textContent = 'Open play session';
+      document.getElementById('confirm-rate-label').textContent = 'Fee per person';
+      document.getElementById('confirm-rate').textContent = formatMoney(session?.fee_per_person || 0);
+      document.getElementById('confirm-total').textContent = formatMoney(session?.fee_per_person || 0);
+      document.getElementById('confirmation-instructions').textContent = instructions;
+      document.getElementById('view-reservation-btn').href = `my-reservation.html?ref=${encodeURIComponent(signup.id)}`;
+
+      if (window.PBNav) window.PBNav.render();
+    }
+
     async function initBookingFlow() {
       hydrateSelectionFromQuery();
+      // Compute current date in Philippine time (UTC+8)
       const now = new Date();
-      setWeekStart(now);
-      if (!state.selectedDate) state.selectedDate = formatDate(now);
+      const manilaNow = new Date(now.getTime() + PHILIPPINES_UTC_OFFSET_MS);
+      setWeekStart(state.selectedDate ? parseDate(state.selectedDate) : manilaNow);
+      if (!state.selectedDate) state.selectedDate = formatDate(manilaNow);
       await loadCourtsAndSchedule();
       setPaymentSelection();
       updateStepper(1);
       updateSummaryDisplay();
       attachListeners();
       setupRealtimeSchedule();
+      setupRealtimeOpenPlay();
+      setupRealtimeCourts();
+      updateWeekNavigation();
 
       const detailPanel = document.querySelector('.booking-step-panel[data-panel="2"]');
       const confirmationPanel = document.querySelector('.booking-step-panel[data-panel="3"]');
+      const openPlayPanel = document.querySelector('.booking-step-panel[data-panel="4"]');
       if (detailPanel) detailPanel.style.display = 'none';
       if (confirmationPanel) confirmationPanel.style.display = 'none';
+      if (openPlayPanel) openPlayPanel.style.display = 'none';
     }
 
     window.addEventListener('load', () => {
-      if (typeof initSupabase === 'function' && typeof supabaseClient !== 'undefined' && !supabaseClient) initSupabase();
-      else if (typeof initSupabase === 'function') initSupabase();
+      initFirebase();
+      initCustomerPaymentQr(document.getElementById('customer-payment-qr'), formEl);
       initBookingFlow();
     });
   </script>

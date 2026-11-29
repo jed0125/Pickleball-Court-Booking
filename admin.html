@@ -4,8 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Admin · Pickleball courts</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏓</text></svg>">
   <link rel="stylesheet" href="styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="firebase-config.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 </head>
 <body class="admin-body">
   <header class="admin-topbar">
@@ -17,8 +21,9 @@
       </div>
 
       <div class="admin-top-nav">
-        <button type="button" class="admin-top-link active">Bookings</button>
-        <button type="button" class="admin-top-link">Courts</button>
+        <button type="button" class="admin-top-link active" data-view="bookings">Bookings</button>
+        <button type="button" class="admin-top-link" data-view="open-play">Open play</button>
+        <button type="button" class="admin-top-link" data-view="courts">Courts</button>
       </div>
 
       <div class="admin-user-box">
@@ -34,6 +39,10 @@
         <button type="button" class="sidebar-link active" data-view="bookings">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
           Bookings
+        </button>
+        <button type="button" class="sidebar-link" data-view="open-play">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2M8 14l4-4 4 4"/></svg>
+          Open play
         </button>
         <button type="button" class="sidebar-link" data-view="courts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
@@ -139,6 +148,18 @@
           <h3>Add a new court</h3>
           <form id="court-form" class="court-form">
             <input type="text" id="new-court-name" name="name" placeholder="Court name" required>
+            <input type="number" id="new-court-rate" name="rate_per_hour" placeholder="Rate per hour (PHP)" min="0" max="10000" step="1" required>
+            <div class="form-grid" style="margin-top: 12px;">
+              <div class="form-group">
+                <label for="new-court-open">Opening time</label>
+                <input type="time" id="new-court-open" name="open_time" class="input-field" value="16:00" required>
+              </div>
+              <div class="form-group">
+                <label for="new-court-close">Closing time</label>
+                <input type="time" id="new-court-close" name="close_time" class="input-field" value="02:00" required>
+              </div>
+            </div>
+            <p class="helper-text">Set opening and closing times. Slots are hourly between these times (supports overnight, e.g., 16:00–02:00).</p>
             <button type="submit" class="btn btn-primary">Add court</button>
           </form>
         </div>
@@ -148,6 +169,120 @@
             <div class="loading-state">
               <div class="loading-spinner"></div>
               <div>Loading courts...</div>
+            </div>
+          </div>
+        </div>
+
+        <section id="admin-payment-qr" aria-labelledby="admin-payment-qr-title" hidden>
+          <h2 id="admin-payment-qr-title">Payment QR settings</h2>
+          <div class="payment-qr-settings" data-qr-cards></div>
+          <template id="admin-payment-qr-card">
+            <article class="card payment-qr-panel">
+              <h3></h3>
+              <img class="payment-qr-image" alt="" hidden>
+              <p data-qr-preview-status></p>
+              <label class="form-group">
+                <span>Account name (optional)</span>
+                <input class="input-field" data-qr-name type="text" maxlength="100">
+              </label>
+              <p class="helper-text">The account name is saved when you upload or replace the QR.</p>
+              <input data-qr-file type="file" accept="image/jpeg,image/png" hidden>
+              <div class="payment-qr-toggle">
+                <button class="btn btn-primary" type="button" data-qr-upload>Upload / Replace</button>
+                <button class="btn btn-outline" type="button" data-qr-remove>Remove</button>
+              </div>
+              <p data-qr-result role="status"></p>
+            </article>
+          </template>
+        </section>
+      </section>
+
+      <section id="open-play-view" class="admin-view">
+        <div class="admin-page-header">
+          <div>
+            <div class="admin-date-label">OPEN PLAY SESSIONS</div>
+            <h1>Manage open play sessions</h1>
+            <p>Plan drop-in sessions and keep an eye on court capacity and signups.</p>
+          </div>
+        </div>
+
+        <div class="card open-play-create-card">
+          <div class="open-play-form-heading">
+            <h2>Create new open play session</h2>
+            <p>Drop-in sessions where players join individually and rotate into games.</p>
+          </div>
+          <form id="open-play-form" class="open-play-form" novalidate>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="op-date">Date</label>
+                <input type="date" id="op-date" name="date" class="input-field" required>
+                <div class="field-error" id="op-date-error" aria-live="polite"></div>
+              </div>
+              <div class="form-group">
+                <label for="op-start-time">Start time</label>
+                <input type="time" id="op-start-time" name="start_time" class="input-field" required>
+                <div class="field-error" id="op-start-time-error" aria-live="polite"></div>
+              </div>
+              <div class="form-group">
+                <label for="op-end-time">End time</label>
+                <input type="time" id="op-end-time" name="end_time" class="input-field" required>
+                <div class="field-error" id="op-end-time-error" aria-live="polite"></div>
+              </div>
+              <div class="form-group form-group-full">
+                <label for="op-courts">Court(s)</label>
+                <div class="court-chips" id="op-courts-chips" role="group" aria-label="Select courts"></div>
+                <input type="hidden" id="op-courts" name="court_ids" value="">
+                <div class="field-error" id="op-courts-error" aria-live="polite"></div>
+                <div id="op-courts-status" class="helper-text" role="status" aria-live="polite"></div>
+              </div>
+              <div class="form-group">
+                <label for="op-max-players">Max players</label>
+                <div class="input-with-stepper">
+                  <button type="button" class="stepper-btn" data-action="decrement" aria-label="Decrease max players">−</button>
+                  <input type="number" id="op-max-players" name="max_players" class="input-field" min="1" max="100" value="16" required>
+                  <button type="button" class="stepper-btn" data-action="increment" aria-label="Increase max players">+</button>
+                </div>
+                <div class="field-error" id="op-max-players-error" aria-live="polite"></div>
+              </div>
+              <div class="form-group">
+                <label for="op-fee">Fee per person</label>
+                <div class="input-with-prefix">
+                  <span class="input-prefix">PHP</span>
+                  <input type="number" id="op-fee" name="fee_per_person" class="input-field" min="0" max="10000" step="1" value="200" required>
+                </div>
+                <div class="field-error" id="op-fee-error" aria-live="polite"></div>
+              </div>
+              <div class="form-group form-group-full">
+                <label for="op-note">Note (optional)</label>
+                <textarea id="op-note" name="note" class="input-field" placeholder="e.g., Beginner friendly, bring your own paddle" maxlength="500" rows="3"></textarea>
+                <div class="char-counter"><span id="op-note-count">0</span>/500</div>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button type="button" class="btn btn-outline" id="op-clear-btn">Clear</button>
+              <button type="submit" class="btn btn-primary" id="op-submit-btn">
+                <span class="btn-text">Create session</span>
+                <span class="btn-loading hidden"><span class="loading-spinner btn-spinner"></span>Creating…</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="open-play-list-section">
+          <div class="list-header">
+            <div>
+              <h2><span id="op-sessions-title">Upcoming sessions</span> <span class="list-count" id="op-sessions-count">(0)</span></h2>
+            </div>
+            <div class="segmented-tabs" role="tablist" aria-label="Filter sessions">
+              <button type="button" class="segmented-tab active" role="tab" aria-selected="true" data-filter="upcoming">Upcoming</button>
+              <button type="button" class="segmented-tab" role="tab" aria-selected="false" data-filter="past">Past</button>
+              <button type="button" class="segmented-tab" role="tab" aria-selected="false" data-filter="cancelled">Cancelled</button>
+            </div>
+          </div>
+          <div id="open-play-list">
+            <div class="loading-state">
+              <div class="loading-spinner"></div>
+              <div>Loading sessions...</div>
             </div>
           </div>
         </div>
@@ -163,11 +298,20 @@
   </footer>
 
   <script src="app.js"></script>
+  <script src="payment-qr.js"></script>
+  <script src="admin-payment.js"></script>
   <script>
     const adminState = {
       bookings: [],
       filtered: [],
-      activeView: 'bookings'
+      activeView: 'bookings',
+      courts: [],
+      courtsLoaded: false,
+      courtsError: null,
+      courtsUnsubscribe: null,
+      selectedCourtIds: [],
+      courtSelectListenerAttached: false,
+      adminUid: null
     };
 
     const statusMeta = {
@@ -178,9 +322,26 @@
       cancelled: { label: 'Cancelled', className: 'badge-cancelled' }
     };
 
+    function getAdminElement(id) {
+      const element = document.getElementById(id);
+      if (!element) console.error(`[admin] Missing required element: #${id}`);
+      return element;
+    }
+
+    function logAdminSetupError(section, error) {
+      console.error(`[admin] Failed to set up ${section}:`, error);
+    }
+
     function formatDateLabel(date) {
       const d = new Date(date);
       return d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase();
+    }
+
+    function formatOpenPlayDateLabel(date) {
+      const [year, month, day] = String(date).split('-').map(Number);
+      return new Date(year, month - 1, day).toLocaleDateString('en-US', {
+        weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
+      });
     }
 
     function formatMoney(value) {
@@ -217,11 +378,24 @@
       return `${startF.display} ${startF.period}–${endF.display} ${endF.period}`;
     }
 
+    function formatOpenPlayTimeRange(startTime, endTime) {
+      const formatTime = (time) => {
+        const [hour, minute] = String(time).split(':').map(Number);
+        const period = hour >= 12 ? 'PM' : 'AM';
+        const displayHour = hour % 12 || 12;
+        return `${displayHour}:${String(minute).padStart(2, '0')} ${period}`;
+      };
+      return `${formatTime(startTime)} - ${formatTime(endTime)}`;
+    }
+
     function paymentMethodLabel(booking) {
       if (booking.payment_method === 'cash') return 'Cash at the court';
       if (booking.status === 'pending_confirmation' || booking.status === 'awaiting_payment') return 'Online review';
+      if (booking.type === 'open_play') return 'Online payment';
       return 'Online payment';
     }
+
+    const savingPayments = new Set();
 
     function animateValue(el, target) {
       const start = Number(el.dataset.start || 0);
@@ -245,11 +419,20 @@
       });
     }
 
+    function getViewFromHash() {
+      let hash = window.location.hash.replace(/^#/, '');
+      if (hash.endsWith('-view')) hash = hash.slice(0, -5);
+      return hash && ['bookings', 'open-play', 'courts'].includes(hash) ? hash : 'bookings';
+    }
+
     function setAdminView(view) {
       adminState.activeView = view;
+      const targetHash = '#' + view;
+      if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
+      }
       document.querySelectorAll('.admin-top-link').forEach((link) => {
-        const active = link.textContent.trim().toLowerCase() === view;
-        link.classList.toggle('active', active);
+        link.classList.toggle('active', link.dataset.view === view);
       });
       document.querySelectorAll('.sidebar-link').forEach((link) => {
         link.classList.toggle('active', link.dataset.view === view);
@@ -260,14 +443,17 @@
     }
 
     function getVisibleRows() {
-      const query = document.getElementById('booking-search').value.trim().toLowerCase();
-      const chosenDate = document.getElementById('booking-date-filter').value;
-      const statusFilter = document.getElementById('status-filter').value;
+      const search = getAdminElement('booking-search');
+      const dateFilter = getAdminElement('booking-date-filter');
+      const statusSelect = getAdminElement('status-filter');
+      const query = search ? search.value.trim().toLowerCase() : '';
+      const chosenDate = dateFilter ? dateFilter.value : '';
+      const statusFilter = statusSelect ? statusSelect.value : 'all';
 
       return adminState.bookings.filter((booking) => {
         const matchesQuery = !query ||
-          booking.guest_name?.toLowerCase().includes(query) ||
-          booking.booking_code?.toLowerCase().includes(query);
+          (booking.guest_name || '').toLowerCase().includes(query) ||
+          (booking.id || '').toLowerCase().includes(query);
         const matchesDate = !chosenDate || booking.date === chosenDate;
         const matchesStatus = statusFilter === 'all' || booking.status === statusFilter;
         return matchesQuery && matchesDate && matchesStatus;
@@ -275,7 +461,7 @@
     }
 
     function renderStats() {
-      const todayDate = formatDate(new Date()).split('T')[0];
+      const todayDate = formatDate(new Date());
       const bookings = adminState.bookings;
       const todayBookings = bookings.filter((booking) => booking.date === todayDate);
       const courtNames = new Set(todayBookings.map((b) => b.court_id));
@@ -284,18 +470,24 @@
       const confirmed = bookings.filter((b) => b.status === 'confirmed').length;
 
       const values = document.querySelectorAll('.stat-value');
-      values[0].dataset.countTarget = String(todayBookings.length);
-      values[1].dataset.countTarget = String(pendingVerification);
-      values[2].dataset.countTarget = String(cashDue);
-      values[3].dataset.countTarget = String(confirmed);
-      document.getElementById('today-courts-count').textContent = String(courtNames.size || 0);
+      const counts = [todayBookings.length, pendingVerification, cashDue, confirmed];
+      counts.forEach((count, index) => {
+        const element = values[index];
+        if (element) {
+          element.dataset.countTarget = String(count);
+        } else {
+          console.error(`[admin] Missing required element: .stat-value at position ${index + 1}`);
+        }
+      });
+      const courtCount = getAdminElement('today-courts-count');
+      if (courtCount) courtCount.textContent = String(courtNames.size || 0);
       animateStatCounts();
     }
 
     function renderTable() {
       const rows = getVisibleRows();
-      const tableWrap = document.getElementById('bookings-table-wrap');
-      const amount = typeof PAYMENT_AMOUNT !== 'undefined' ? PAYMENT_AMOUNT : 500;
+      const tableWrap = getAdminElement('bookings-table-wrap');
+      if (!tableWrap) return;
 
       if (!rows.length) {
         tableWrap.innerHTML = `
@@ -307,7 +499,7 @@
         return;
       }
 
-      const totalValue = rows.length * Number(amount);
+      const totalValue = rows.reduce((sum, booking) => sum + Number(booking.total_price || booking.hourly_rate || 500), 0);
 
       tableWrap.innerHTML = `
         <table class="admin-table">
@@ -317,25 +509,35 @@
               <th>Court & time</th>
               <th>Payment</th>
               <th>Status</th>
-              <th class="action-cell">Action</th>
+              <th class="action-cell">Actions</th>
             </tr>
           </thead>
           <tbody>
             ${rows.map((booking) => {
               const meta = statusMeta[booking.status] || { label: booking.status, className: 'badge-neutral' };
-              const courtName = booking.courts?.name || 'Court ' + booking.court_id;
+const courtName = booking.court_name || booking.courts?.name || 'Court ' + (booking.court_id || 'unknown');
               const timeLabel = formatSlotLabel(booking.time_slot);
-              const actionLabel = (booking.status === 'pending_confirmation' || booking.status === 'awaiting_payment') ? 'Review →' : 'View →';
-              const actionLink = `my-reservation.html?ref=${encodeURIComponent(booking.booking_code)}`;
+              const isOpenPlay = booking.type === 'open_play';
+              const actionLabel = (booking.status === 'pending_confirmation' || booking.status === 'awaiting_payment') ? 'Review' : 'View';
+              const actionLink = `admin-reservation.html?ref=${encodeURIComponent(booking.booking_code || booking.id)}`;
+              const receiptLink = `receipt.html?ref=${encodeURIComponent(booking.booking_code || booking.id)}`;
+              const bookingTotal = Number(booking.total_price || booking.hourly_rate || 500);
+              const payable = canMarkPaid(booking);
+              const paid = isPaidBooking(booking);
+              const bookingId = booking.booking_code || booking.id;
+              const saving = savingPayments.has(bookingId);
 
               return `
-                <tr>
+                <tr${isOpenPlay ? ' class="open-play-row"' : ''}>
                   <td>
                     <div class="player-cell">
-                      <div class="avatar-badge">${getInitials(booking.guest_name)}</div>
+                      <div class="avatar-badge">${escapeHtml(getInitials(booking.guest_name))}</div>
                       <div>
-                        <div class="player-name">${escapeHtml(booking.guest_name || 'Guest')}</div>
-                        <div class="player-code">${escapeHtml(booking.booking_code)}</div>
+                        <div class="player-name">
+                          ${escapeHtml(booking.guest_name || 'Guest')}
+                          ${isOpenPlay ? '<span class="open-play-badge">Open play</span>' : ''}
+                        </div>
+                        <div class="player-code">${escapeHtml(booking.booking_code || booking.id)}</div>
                       </div>
                     </div>
                   </td>
@@ -347,13 +549,27 @@
                   </td>
                   <td>
                     <div class="payment-cell">
-                      <div class="money">${formatMoney(amount)}</div>
+                      <div class="money">${formatMoney(bookingTotal)}</div>
                       <div class="pay-method">${escapeHtml(paymentMethodLabel(booking))}</div>
                     </div>
                   </td>
-                  <td><span class="badge ${meta.className}">${meta.label}</span></td>
+                  <td><span class="badge ${meta.className}">${escapeHtml(meta.label)}</span></td>
                   <td class="action-cell">
-                    <a class="admin-action-link" href="${actionLink}">${actionLabel}</a>
+                    <div class="action-group">
+                      <a class="admin-action-link admin-action-link-primary" href="${actionLink}">${actionLabel}</a>
+                      <a class="admin-action-link admin-action-link-secondary" href="${receiptLink}" target="_blank" rel="noopener">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
+                        View Receipt
+                      </a>
+                      ${payable
+                        ? `<button type="button" class="admin-action-link admin-action-link-primary mark-paid-btn" data-id="${escapeHtml(bookingId)}" data-type="${isOpenPlay ? 'open_play' : 'booking'}"${saving ? ' disabled' : ''}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>${saving ? 'Saving…' : 'Payment done'}</button>`
+                        : paid
+                          ? `<button type="button" class="admin-action-link admin-action-paid mark-unpaid-btn" data-id="${escapeHtml(bookingId)}" data-type="${isOpenPlay ? 'open_play' : 'booking'}" title="Mark this booking as unpaid"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Paid</button>`
+                          : ''}
+                      ${booking.status !== 'cancelled'
+                        ? `<button type="button" class="admin-action-link admin-action-link-danger ${isOpenPlay ? 'remove-signup-btn' : 'cancel-booking-btn'}" data-id="${escapeHtml(bookingId)}"${isOpenPlay ? '' : ` data-name="${escapeHtml(booking.guest_name || 'Guest')}" data-court="${escapeHtml(courtName)}" data-time="${escapeHtml(timeLabel)}"`}>${isOpenPlay ? 'Remove' : 'Cancel'}</button>`
+                        : ''}
+                    </div>
                   </td>
                 </tr>
               `;
@@ -378,7 +594,8 @@
         return newestMessage && new Date(newestMessage) > new Date(booking.last_seen_by_admin);
       }) || pending[0];
 
-      const banner = document.getElementById('admin-banner');
+      const banner = getAdminElement('admin-banner');
+      if (!banner) return;
       if (!unread) {
         banner.classList.add('hidden');
         banner.innerHTML = '';
@@ -388,139 +605,1406 @@
       banner.classList.remove('hidden');
       banner.innerHTML = `
         <span class="admin-banner-icon">i</span>
-        <span>${escapeHtml(unread.guest_name || 'A guest')} has shared a payment update. Open <strong>${escapeHtml(unread.booking_code)}</strong> to review proof.jpg and confirm the payment.</span>
+        <span>${escapeHtml(unread.guest_name || 'A guest')} has shared a payment update. Open <strong>${escapeHtml(unread.id)}</strong> to review proof.jpg and confirm the payment.</span>
       `;
     }
 
     async function loadBookings() {
+      const tableWrap = getAdminElement('bookings-table-wrap');
+      if (!tableWrap) return;
+      tableWrap.innerHTML = '<div class="loading-state"><div class="loading-spinner"></div><div>Loading bookings...</div></div>';
       try {
-        const bookings = await fetchAllBookings({ status: 'all' });
-        adminState.bookings = bookings;
+        let bookings = [];
+        let signups = [];
+        try {
+          bookings = await fetchAllBookings({ status: 'all' });
+        } catch (err) {
+          console.error('Failed to load bookings:', err);
+          showAlert('Failed to load court bookings: ' + err.message, 'error');
+        }
+        try {
+          signups = await fetchAllOpenPlaySignups();
+        } catch (err) {
+          console.error('Failed to load open play signups:', err);
+          showAlert('Failed to load open play signups: ' + err.message, 'error');
+        }
+        const all = [...bookings, ...signups];
+        // Sort by date, then by time_slot (start time)
+        all.sort((a, b) => {
+          if (a.date !== b.date) return a.date.localeCompare(b.date);
+          // Extract start time for comparison
+          const getStartTime = (booking) => {
+            const slot = booking.time_slot || '';
+            const match = slot.match(/^(\d{1,2}):(\d{2})/);
+            if (match) return Number(match[1]) * 60 + Number(match[2]);
+            return 0;
+          };
+          return getStartTime(a) - getStartTime(b);
+        });
+        adminState.bookings = all;
         renderStats();
         renderTable();
         showPaymentUpdateBanner();
       } catch (err) {
+        tableWrap.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-state-title">Unable to load bookings</div>
+            <div class="empty-state-desc">${escapeHtml(err.message || 'Please try again.')}</div>
+            <button type="button" class="btn btn-outline btn-sm" data-retry-bookings>Retry</button>
+          </div>
+        `;
+        const retryButton = tableWrap.querySelector('[data-retry-bookings]');
+        if (retryButton) retryButton.addEventListener('click', loadBookings);
         showAlert('Failed to load bookings: ' + err.message, 'error');
       }
     }
 
-    async function loadCourts() {
-      const container = document.getElementById('courts-list');
-      container.innerHTML = '<div class="loading-state"><div class="loading-spinner"></div><div>Loading courts...</div></div>';
+    function renderCourtChips() {
+      const container = getAdminElement('op-courts-chips');
+      const hiddenInput = getAdminElement('op-courts');
+      const status = getAdminElement('op-courts-status');
+      if (!container || !hiddenInput) return;
 
-      try {
-        const courts = await fetchAllCourts();
-        if (!courts.length) {
-          container.innerHTML = `
-            <div class="empty-state">
-              <div class="empty-state-title">No courts yet</div>
-              <div class="empty-state-desc">Create a new court to get started.</div>
-            </div>
-          `;
-          return;
+      const selectedIds = new Set(adminState.selectedCourtIds);
+      const activeCourts = adminState.courts.filter((court) => court.active);
+
+      if (!adminState.courtsLoaded) {
+        container.innerHTML = '<div class="loading-state" style="padding:16px;"><div class="loading-spinner"></div><div>Loading courts...</div></div>';
+        status.textContent = 'Loading courts...';
+        return;
+      }
+
+      if (adminState.courtsError) {
+        container.innerHTML = '';
+        status.innerHTML = `
+          <span>Unable to load courts: ${escapeHtml(adminState.courtsError.message || 'Please try again.')}</span>
+          <button type="button" class="btn btn-outline btn-sm" data-retry-op-courts>Retry</button>
+        `;
+        const retryButton = status.querySelector('[data-retry-op-courts]');
+        if (retryButton) retryButton.addEventListener('click', loadCourts);
+        return;
+      }
+
+      if (!activeCourts.length) {
+        container.innerHTML = '';
+        adminState.selectedCourtIds = [];
+        hiddenInput.value = '';
+        status.innerHTML = adminState.courts.length
+          ? 'No active courts. Activate one in <a href="#courts" data-view="courts">Courts</a>.'
+          : 'No courts yet. <a href="#courts" data-view="courts">Add one in Courts</a>.';
+        const courtsLink = status.querySelector('[data-view="courts"]');
+        if (courtsLink) {
+          courtsLink.addEventListener('click', (event) => {
+            event.preventDefault();
+            setAdminView('courts');
+          });
         }
+        return;
+      }
 
-        container.innerHTML = courts.map((court) => `
+      container.innerHTML = activeCourts.map((court) => {
+        const id = String(court.id);
+        const isSelected = selectedIds.has(id);
+        return `
+          <button type="button" class="court-chip ${isSelected ? 'selected' : ''}" data-court-id="${escapeHtml(id)}" aria-pressed="${isSelected}">
+            <span class="court-chip-name">${escapeHtml(court.name)}</span>
+            <span class="court-chip-status">${court.active ? 'Active' : 'Inactive'}</span>
+          </button>
+        `;
+      }).join('');
+
+      hiddenInput.value = Array.from(selectedIds).join(',');
+      status.textContent = '';
+
+      container.querySelectorAll('.court-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const courtId = chip.dataset.courtId;
+          if (selectedIds.has(courtId)) {
+            selectedIds.delete(courtId);
+          } else {
+            selectedIds.add(courtId);
+          }
+          adminState.selectedCourtIds = Array.from(selectedIds);
+          renderCourtChips();
+        });
+      });
+
+      const courtsLink = status.querySelector('[data-view="courts"]');
+      if (courtsLink) {
+        courtsLink.addEventListener('click', (event) => {
+          event.preventDefault();
+          setAdminView('courts');
+        });
+      }
+    }
+
+    function renderCourtChipsForEdit(preselectedIds = []) {
+      const container = document.getElementById('edit-op-courts-chips');
+      const hiddenInput = document.getElementById('edit-op-courts');
+      if (!container || !hiddenInput) return;
+
+      const selectedIds = new Set(preselectedIds);
+      const activeCourts = adminState.courts.filter((court) => court.active);
+
+      if (!activeCourts.length) {
+        container.innerHTML = '<div class="helper-text">No active courts available.</div>';
+        return;
+      }
+
+      container.innerHTML = activeCourts.map((court) => {
+        const id = String(court.id);
+        const isSelected = selectedIds.has(id);
+        return `
+          <button type="button" class="court-chip ${isSelected ? 'selected' : ''}" data-court-id="${escapeHtml(id)}" aria-pressed="${isSelected}">
+            <span class="court-chip-name">${escapeHtml(court.name)}</span>
+            <span class="court-chip-status">${court.active ? 'Active' : 'Inactive'}</span>
+          </button>
+        `;
+      }).join('');
+
+      hiddenInput.value = Array.from(selectedIds).join(',');
+
+      container.querySelectorAll('.court-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const courtId = chip.dataset.courtId;
+          if (selectedIds.has(courtId)) {
+            selectedIds.delete(courtId);
+          } else {
+            selectedIds.add(courtId);
+          }
+          hiddenInput.value = Array.from(selectedIds).join(',');
+          container.querySelectorAll('.court-chip').forEach((c) => {
+            const cid = c.dataset.courtId;
+            const isSel = selectedIds.has(cid);
+            c.classList.toggle('selected', isSel);
+            c.setAttribute('aria-pressed', isSel);
+          });
+        });
+      });
+    }
+
+    function renderTimeSlotsPicker(containerId, courtId, selectedSlots, editable = true) {
+      const container = document.getElementById(containerId);
+      if (!container) return;
+      
+      const allSlots = ['00:00', '01:00', '02:00', '03:00', '04:00', '05:00', '06:00', '07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00'];
+      const selected = new Set(selectedSlots || allSlots);
+      
+      container.innerHTML = allSlots.map((slot) => {
+        const isSelected = selected.has(slot);
+        return `
+          <button type="button" class="time-slot-chip ${isSelected ? 'selected' : ''}" data-court-id="${escapeHtml(courtId)}" data-time="${escapeHtml(slot)}" ${editable ? '' : 'disabled'} aria-pressed="${isSelected}">
+            ${formatSlotLabel(slot)}
+          </button>
+        `;
+      }).join('');
+      
+      if (editable) {
+        container.querySelectorAll('.time-slot-chip').forEach((chip) => {
+          chip.addEventListener('click', () => {
+            const time = chip.dataset.time;
+            if (selected.has(time)) {
+              selected.delete(time);
+            } else {
+              selected.add(time);
+            }
+            chip.classList.toggle('selected', selected.has(time));
+            chip.setAttribute('aria-pressed', selected.has(time));
+            // Update hidden input if exists
+            const hiddenInput = document.getElementById(`${containerId}-input`);
+            if (hiddenInput) hiddenInput.value = Array.from(selected).join(',');
+          });
+        });
+      }
+      
+      // Add hidden input for form submission
+      let hiddenInput = document.getElementById(`${containerId}-input`);
+      if (!hiddenInput && editable) {
+        hiddenInput = document.createElement('input');
+        hiddenInput.type = 'hidden';
+        hiddenInput.id = `${containerId}-input`;
+        hiddenInput.name = 'available_slots';
+        container.parentElement.appendChild(hiddenInput);
+      }
+      if (hiddenInput) hiddenInput.value = Array.from(selected).join(',');
+      
+      return selected;
+    }
+
+    function renderCourtsList() {
+      const container = getAdminElement('courts-list');
+      if (!container) return;
+
+      if (!adminState.courtsLoaded) {
+        container.innerHTML = '<div class="loading-state"><div class="loading-spinner"></div><div>Loading courts...</div></div>';
+        return;
+      }
+
+      if (adminState.courtsError) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-state-title">Unable to load courts</div>
+            <div class="empty-state-desc">${escapeHtml(adminState.courtsError.message || 'Please try again.')}</div>
+            <button type="button" class="btn btn-outline btn-sm" data-retry-courts>Retry</button>
+          </div>
+        `;
+        const retryButton = container.querySelector('[data-retry-courts]');
+        if (retryButton) retryButton.addEventListener('click', loadCourts);
+        return;
+      }
+
+      if (!adminState.courts.length) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-state-title">No courts yet</div>
+            <div class="empty-state-desc">Create a new court to get started.</div>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = adminState.courts.map((court) => {
+        const openTime = court.open_time || '16:00';
+        const closeTime = court.close_time || '02:00';
+        const courtSlots = getAvailableSlots(openTime, closeTime);
+        return `
           <div class="admin-court-row">
             <div>
               <div class="court-name">${escapeHtml(court.name)}</div>
-              <div class="court-meta">${court.active ? 'Active' : 'Inactive'}</div>
+              <div class="court-meta">${court.active ? 'Active' : 'Inactive'} · ${formatMoney(court.rate_per_hour ?? 500)} / hour · ${formatSlotLabel(openTime)}–${formatSlotLabel(closeTime)}</div>
             </div>
-            <div style="display:flex;gap:10px;align-items:center;">
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
               <label style="font-size:0.85rem;color:var(--text-muted);display:flex;align-items:center;gap:8px;">
-                <input type="checkbox" ${court.active ? 'checked' : ''} data-court-id="${court.id}" class="court-toggle">
+                <input type="checkbox" ${court.active ? 'checked' : ''} data-court-id="${escapeHtml(String(court.id))}" class="court-toggle">
                 Active
               </label>
-              <button type="button" class="btn btn-outline btn-sm rename-court" data-court-id="${court.id}" data-name="${escapeHtml(court.name)}">Rename</button>
+              <button type="button" class="btn btn-outline btn-sm rename-court" data-court-id="${escapeHtml(String(court.id))}" data-name="${escapeHtml(court.name)}">Rename</button>
+              <button type="button" class="btn btn-outline btn-sm edit-court-rate" data-court-id="${escapeHtml(String(court.id))}" data-rate="${court.rate_per_hour ?? 500}">Edit Rate</button>
+              <button type="button" class="btn btn-outline btn-sm delete-court" data-court-id="${escapeHtml(String(court.id))}" data-name="${escapeHtml(court.name)}" style="color:var(--danger);border-color:var(--danger);">Delete</button>
+            </div>
+            <div class="court-slots-section">
+              <label class="court-slots-label">Available slots</label>
+              <div class="time-slots-display">${courtSlots.map((s) => `<span class="time-slot-chip">${escapeHtml(formatSlotLabel(s))}</span>`).join('')}</div>
             </div>
           </div>
-        `).join('');
+        `;
+      }).join('');
 
-        document.querySelectorAll('.court-toggle').forEach((toggle) => {
-          toggle.addEventListener('change', async (event) => {
-            await updateCourt(event.target.dataset.courtId, { active: event.target.checked });
-            loadCourts();
+      container.querySelectorAll('.court-toggle').forEach((toggle) => {
+        toggle.addEventListener('change', async (event) => {
+          try {
+            await updateCourt(event.currentTarget.dataset.courtId, { active: event.currentTarget.checked });
+          } catch (err) {
+            showAlert('Failed to update court: ' + err.message, 'error');
+          }
+        });
+      });
+
+      container.querySelectorAll('.rename-court').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const nextName = prompt('Rename court', btn.dataset.name || '');
+          if (!nextName || !nextName.trim()) return;
+          try {
+            await updateCourt(btn.dataset.courtId, { name: nextName.trim() });
+            showAlert('Court renamed.', 'success');
+          } catch (err) {
+            showAlert('Failed to rename court: ' + err.message, 'error');
+          }
+        });
+      });
+
+      container.querySelectorAll('.edit-court-rate').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const currentRate = Number(btn.dataset.rate ?? 500);
+          const nextRate = prompt('Rate per hour (PHP, whole number)', String(currentRate));
+          if (nextRate === null) return;
+          const rate = Number(nextRate);
+          if (!Number.isInteger(rate) || rate < 0 || rate > 10000) {
+            showAlert('Rate must be a whole number between 0 and 10000.', 'error');
+            return;
+          }
+          try {
+            await updateCourt(btn.dataset.courtId, { rate_per_hour: rate });
+            showAlert('Court rate updated.', 'success');
+          } catch (err) {
+            showAlert('Failed to update rate: ' + err.message, 'error');
+          }
+        });
+      });
+
+      container.querySelectorAll('.delete-court').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const courtId = btn.dataset.courtId;
+          const courtName = btn.dataset.name;
+          if (!confirm(`Delete court "${courtName}"? This cannot be undone.`)) return;
+          try {
+            await deleteCourt(courtId);
+            showAlert('Court deleted.', 'success');
+          } catch (err) {
+            showAlert('Failed to delete court: ' + err.message, 'error');
+          }
+        });
+      });
+    }
+
+    function loadCourts() {
+      const container = getAdminElement('courts-list');
+      if (!container) return;
+
+      if (adminState.courtsUnsubscribe) adminState.courtsUnsubscribe();
+      adminState.courtsUnsubscribe = null;
+      adminState.courtsLoaded = false;
+      adminState.courtsError = null;
+      renderCourtsList();
+      renderCourtChips();
+
+      try {
+        adminState.courtsUnsubscribe = firebaseDb.collection('courts')
+          .orderBy('name')
+          .onSnapshot((snapshot) => {
+            adminState.courts = snapshot.docs.map(firestoreData);
+            adminState.courtsLoaded = true;
+            adminState.courtsError = null;
+            renderCourtsList();
+            renderCourtChips();
+            loadOpenPlaySessions();
+          }, (error) => {
+            console.error('[admin] Failed to load courts:', error);
+            adminState.courtsLoaded = true;
+            adminState.courtsError = error;
+            renderCourtsList();
+            renderCourtChips();
+            showAlert('Failed to load courts: ' + error.message, 'error');
+          });
+      } catch (error) {
+        console.error('[admin] Failed to subscribe to courts:', error);
+        adminState.courtsLoaded = true;
+        adminState.courtsError = error;
+        renderCourtsList();
+        renderCourtChips();
+        showAlert('Failed to load courts: ' + error.message, 'error');
+      }
+    }
+
+    let currentOpenPlayFilter = 'upcoming';
+
+    async function loadOpenPlaySessions() {
+      const container = getAdminElement('open-play-list');
+      const countEl = getAdminElement('op-sessions-count');
+      const titleEl = getAdminElement('op-sessions-title');
+      if (!container) return;
+      container.innerHTML = '<div class="loading-state"><div class="loading-spinner"></div><div>Loading sessions...</div></div>';
+
+      try {
+        const sessions = await fetchAllOpenPlaySessions();
+        const courts = adminState.courts;
+
+        const now = new Date();
+        const todayStr = [
+          now.getFullYear(),
+          String(now.getMonth() + 1).padStart(2, '0'),
+          String(now.getDate()).padStart(2, '0')
+        ].join('-');
+        const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+        const filteredSessions = sessions.filter((session) => {
+          const isPast = session.date < todayStr || (session.date === todayStr && session.end_time <= currentTime);
+          if (currentOpenPlayFilter === 'upcoming') {
+            return (session.status === 'upcoming' || session.status === 'active') && !isPast;
+          } else if (currentOpenPlayFilter === 'past') {
+            return session.status !== 'cancelled' && isPast;
+          } else if (currentOpenPlayFilter === 'cancelled') {
+            return session.status === 'cancelled';
+          }
+          return true;
+        });
+
+        filteredSessions.sort((a, b) => {
+          if (a.date !== b.date) return a.date.localeCompare(b.date);
+          return a.start_time.localeCompare(b.start_time);
+        });
+
+        if (countEl) countEl.textContent = `(${filteredSessions.length})`;
+        if (titleEl) {
+          titleEl.textContent = currentOpenPlayFilter === 'past'
+            ? 'Past sessions'
+            : currentOpenPlayFilter === 'cancelled' ? 'Cancelled sessions' : 'Upcoming sessions';
+        }
+
+        if (!filteredSessions.length) {
+          let emptyTitle = 'No open play sessions yet. Create one above.';
+          let emptyDesc = '';
+          if (currentOpenPlayFilter === 'past') {
+            emptyTitle = 'No past sessions';
+            emptyDesc = 'Completed sessions will appear here.';
+          } else if (currentOpenPlayFilter === 'cancelled') {
+            emptyTitle = 'No cancelled sessions';
+            emptyDesc = 'Cancelled sessions will appear here.';
+          }
+          container.innerHTML = `
+            <div class="empty-state">
+              <div class="empty-state-title">${emptyTitle}</div>
+              <div class="empty-state-desc">${emptyDesc}</div>
+            </div>
+          `;
+          return true;
+        }
+
+        container.innerHTML = filteredSessions.map((session) => {
+          const sessionDate = formatOpenPlayDateLabel(session.date);
+          const isPast = session.date < todayStr || (session.date === todayStr && session.end_time <= currentTime);
+          let statusClass, statusLabel;
+          if (session.status === 'cancelled') {
+            statusClass = 'badge-cancelled';
+            statusLabel = 'Cancelled';
+          } else if (isPast) {
+            statusClass = 'badge-neutral';
+            statusLabel = 'Past';
+          } else if (session.status === 'active') {
+            statusClass = 'badge-pending';
+            statusLabel = 'Upcoming';
+          } else if (session.status === 'upcoming') {
+            const currentCount = session.signup_count || 0;
+            const maxPlayers = session.max_players || 0;
+            statusClass = currentCount >= maxPlayers ? 'badge-warning' : 'badge-pending';
+            statusLabel = currentCount >= maxPlayers ? 'Full' : 'Upcoming';
+          } else {
+            statusClass = 'badge-neutral';
+            statusLabel = session.status.charAt(0).toUpperCase() + session.status.slice(1);
+          }
+          const courtsList = session.court_ids?.map((id) => {
+            const c = courts.find((ct) => String(ct.id) === String(id));
+            return c ? escapeHtml(c.name) : 'Court unavailable';
+          }) || [];
+          const currentCount = session.signup_count || 0;
+          const maxPlayers = session.max_players || 0;
+          const spotsLeft = Math.max(0, maxPlayers - currentCount);
+          const progressPct = maxPlayers > 0 ? Math.round((currentCount / maxPlayers) * 100) : 0;
+          const canEditOrCancel = session.status === 'upcoming' && !isPast;
+
+          return `
+            <article class="op-session-card" data-session-id="${escapeHtml(session.id)}">
+              <div class="op-session-main">
+                <div class="op-session-header">
+                  <div class="op-session-date">${escapeHtml(sessionDate)}</div>
+                  <div class="op-session-time">${escapeHtml(formatOpenPlayTimeRange(session.start_time, session.end_time))}</div>
+                </div>
+                <div class="op-session-courts">
+                  ${courtsList.map((name) => `<span class="court-pill">${escapeHtml(name)}</span>`).join('')}
+                </div>
+                <div class="op-session-meta">
+                  <span class="op-session-fee">${escapeHtml(formatMoney(session.fee_per_person || 0))} / person</span>
+                  ${session.note ? `<span class="op-session-note">${escapeHtml(session.note)}</span>` : ''}
+                </div>
+                <div class="op-session-capacity">
+                  <div class="capacity-bar" role="progressbar" aria-label="Session capacity" aria-valuemin="0" aria-valuemax="${maxPlayers}" aria-valuenow="${currentCount}">
+                    <div class="capacity-fill" style="width: ${progressPct}%"></div>
+                  </div>
+                  <span class="capacity-text">${currentCount} / ${maxPlayers} players · ${spotsLeft} spot${spotsLeft !== 1 ? 's' : ''} left</span>
+                </div>
+              </div>
+              <div class="op-session-actions">
+                <span class="badge ${statusClass}">${escapeHtml(statusLabel)}</span>
+                <div class="action-group">
+                  <button type="button" class="admin-action-link admin-action-link-primary view-op-signups" data-session-id="${escapeHtml(session.id)}">View signups</button>
+                  ${canEditOrCancel ? `
+                    <button type="button" class="admin-action-link admin-action-link-secondary edit-op-session" data-session-id="${escapeHtml(session.id)}">Edit</button>
+                    <button type="button" class="admin-action-link admin-action-link-danger cancel-op-session" data-session-id="${escapeHtml(session.id)}">Cancel</button>
+                  ` : ''}
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('');
+
+        document.querySelectorAll('.view-op-signups').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            await viewOpenPlaySignups(btn.dataset.sessionId);
           });
         });
 
-        document.querySelectorAll('.rename-court').forEach((btn) => {
+        document.querySelectorAll('.cancel-op-session').forEach((btn) => {
           btn.addEventListener('click', async () => {
-            const nextName = prompt('Rename court', btn.dataset.name || '');
-            if (!nextName || !nextName.trim()) return;
-            await updateCourt(btn.dataset.courtId, { name: nextName.trim() });
-            loadCourts();
+            if (!confirm('Cancel this open play session? All signups will be marked as cancelled.')) return;
+            try {
+              await cancelOpenPlaySession(btn.dataset.sessionId);
+              showAlert('Session cancelled.', 'success');
+              await loadOpenPlaySessions();
+            } catch (err) {
+              showAlert('Failed to cancel: ' + err.message, 'error');
+            }
           });
+        });
+
+        document.querySelectorAll('.edit-op-session').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            await editOpenPlaySession(btn.dataset.sessionId);
+          });
+        });
+        return true;
+      } catch (err) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-state-title">Unable to load open play sessions</div>
+            <div class="empty-state-desc">${escapeHtml(err.message || 'Please try again.')}</div>
+            <button type="button" class="btn btn-outline btn-sm" data-retry-open-play>Retry</button>
+          </div>
+        `;
+        const retryButton = container.querySelector('[data-retry-open-play]');
+        if (retryButton) retryButton.addEventListener('click', loadOpenPlaySessions);
+        showAlert('Failed to load sessions: ' + err.message, 'error');
+        return false;
+      }
+    }
+
+    async function viewOpenPlaySignups(sessionId) {
+      const modalHtml = `
+        <div class="modal-overlay" id="signups-modal">
+          <div class="modal-card signup-modal-card">
+            <div class="modal-header">
+              <div>
+                <h3>Open play signups</h3>
+                <span class="modal-sub" id="signups-modal-summary">Session details</span>
+              </div>
+              <button type="button" class="modal-close" id="close-signups-modal">&times;</button>
+            </div>
+            <div class="modal-body" id="signups-modal-content">
+              <div class="loading-state"><div class="loading-spinner"></div><div>Loading signups...</div></div>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('signups-modal')?.remove();
+      document.body.insertAdjacentHTML('beforeend', modalHtml);
+
+      const modal = document.getElementById('signups-modal');
+      const content = document.getElementById('signups-modal-content');
+      modal.querySelector('#close-signups-modal').addEventListener('click', () => modal.remove());
+      modal.addEventListener('click', (event) => {
+        if (event.target === modal) modal.remove();
+      });
+
+      const loadSignups = async () => {
+        content.innerHTML = '<div class="loading-state"><div class="loading-spinner"></div><div>Loading signups...</div></div>';
+        try {
+          const [signups, session] = await Promise.all([
+            fetchOpenPlaySignupsForSession(sessionId),
+            fetchOpenPlaySessionById(sessionId)
+          ]);
+          if (!session) throw new Error('The open play session could not be found.');
+          const activeSignupCount = signups.filter((signup) => signup.status !== 'cancelled').length;
+          const courtsList = session.court_ids?.map((id) => {
+            const court = adminState.courts.find((item) => String(item.id) === String(id));
+            return court ? escapeHtml(court.name) : 'Court unavailable';
+          }).join(', ') || '—';
+          modal.querySelector('#signups-modal-summary').textContent =
+            `${formatOpenPlayDateLabel(session.date)} · ${formatOpenPlayTimeRange(session.start_time, session.end_time)} · ${courtsList} · ${activeSignupCount}/${session.max_players} players`;
+          const statusMeta = {
+            awaiting_payment: { label: 'Awaiting payment', className: 'badge-pending' },
+            awaiting_cash_payment: { label: 'Cash due', className: 'badge-warning' },
+            confirmed: { label: 'Confirmed', className: 'badge-confirmed' },
+            cancelled: { label: 'Cancelled', className: 'badge-cancelled' }
+          };
+          const collected = signups
+            .filter((signup) => signup.status === 'confirmed')
+            .reduce((total, signup) => total + Number(signup.fee_per_person || 0), 0);
+          const expected = Number(session.fee_per_person || 0) * Number(session.max_players || 0);
+
+          content.innerHTML = `
+            ${signups.length ? `<div class="signup-list">
+                ${signups.map((signup) => {
+                  const meta = statusMeta[signup.status] || { label: signup.status, className: 'badge-neutral' };
+                  const canMarkPaid = signup.status === 'awaiting_payment' || signup.status === 'awaiting_cash_payment' || signup.status === 'pending_confirmation';
+                  const isSignupPaid = signup.status === 'confirmed';
+                  const canRemove = signup.status !== 'cancelled';
+                  return `
+                    <div class="signup-row">
+                      <div class="signup-player">
+                        <strong>${escapeHtml(signup.guest_name)}</strong>
+                        <span>${escapeHtml(signup.guest_phone)} · <code>${escapeHtml(signup.booking_code)}</code></span>
+                      </div>
+                      <span class="badge ${meta.className} signup-status">${escapeHtml(meta.label)}</span>
+                      <div class="signup-row-actions">
+                        <a class="admin-action-link" href="admin-reservation.html?ref=${encodeURIComponent(signup.id)}">View</a>
+                        ${canMarkPaid && !isSignupPaid ? `<button type="button" class="admin-action-link admin-action-link-primary mark-paid-signup-btn" data-code="${escapeHtml(signup.booking_code)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>Payment done</button>` : ''}
+                        ${isSignupPaid ? `<button type="button" class="admin-action-link admin-action-paid mark-unpaid-signup-btn" data-code="${escapeHtml(signup.booking_code)}" title="Mark this signup as unpaid">Mark unpaid</button>` : ''}
+                        ${canRemove ? `<button type="button" class="btn btn-outline btn-sm remove-signup-btn" data-code="${escapeHtml(signup.booking_code)}">Remove</button>` : ''}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>` : '<div class="empty-state signup-empty-state"><div class="empty-state-title">No signups yet</div></div>'}
+            <div class="signup-total"><span>Collected ${formatMoney(collected)} of ${formatMoney(expected)}</span><span>${activeSignupCount} / ${session.max_players} players</span></div>
+          `;
+
+          content.querySelectorAll('.mark-paid-signup-btn').forEach((button) => {
+            button.addEventListener('click', async () => {
+              const signup = signups.find((s) => s.booking_code === button.dataset.code);
+              if (!signup || savingPayments.has(button.dataset.code)) return;
+              const confirmed = await openPaymentConfirmDialog(signup);
+              if (!confirmed) return;
+              savingPayments.add(button.dataset.code);
+              try {
+                await setReservationPayment({ ...signup, type: 'open_play' }, adminState.adminUid);
+                showAlert('Marked as paid.', 'success');
+                await loadSignups();
+              } catch (error) {
+                showAlert('Failed to update: ' + error.message, 'error');
+              } finally {
+                savingPayments.delete(button.dataset.code);
+              }
+            });
+          });
+          content.querySelectorAll('.mark-unpaid-signup-btn').forEach((button) => {
+            button.addEventListener('click', async () => {
+              const signup = signups.find((s) => s.booking_code === button.dataset.code);
+              if (!signup || savingPayments.has(button.dataset.code)) return;
+              const confirmed = await openPaymentConfirmDialog(signup, { undo: true });
+              if (!confirmed) return;
+              savingPayments.add(button.dataset.code);
+              try {
+                await setReservationPayment({ ...signup, type: 'open_play' }, adminState.adminUid, true);
+                showAlert('Marked as unpaid.', 'success');
+                await loadSignups();
+              } catch (error) {
+                showAlert('Failed to update: ' + error.message, 'error');
+              } finally {
+                savingPayments.delete(button.dataset.code);
+              }
+            });
+          });
+          content.querySelectorAll('.remove-signup-btn').forEach((button) => {
+            button.addEventListener('click', async () => {
+              if (!confirm('Remove this player from the session?')) return;
+              try {
+                await removeOpenPlaySignup(button.dataset.code);
+                showAlert('Player removed.', 'success');
+                await loadSignups();
+              } catch (error) {
+                showAlert('Failed to remove: ' + error.message, 'error');
+              }
+            });
+          });
+        } catch (error) {
+          content.innerHTML = `
+            <div class="empty-state">
+              <div class="empty-state-title">Failed to load signups</div>
+              <div class="empty-state-desc">${escapeHtml(error.message || 'Please try again.')}</div>
+              <button type="button" class="btn btn-outline btn-sm" data-retry-signups>Retry</button>
+            </div>
+          `;
+          content.querySelector('[data-retry-signups]').addEventListener('click', loadSignups);
+        }
+      };
+      await loadSignups();
+    }
+
+    async function editOpenPlaySession(sessionId) {
+      try {
+        const session = await fetchOpenPlaySessionById(sessionId);
+        const courts = await fetchAllCourts();
+        if (!session) {
+          showAlert('Session not found.', 'error');
+          return;
+        }
+
+        const preselectedCourtIds = (session.court_ids || []).map(String);
+
+        const modalHtml = `
+          <div class="modal-overlay" id="edit-op-modal">
+            <div class="modal-card edit-op-modal-card">
+              <div class="modal-header">
+                <div>
+                  <h3>Edit Open Play Session</h3>
+                  <span class="modal-sub">${formatOpenPlayDateLabel(session.date)} · ${formatOpenPlayTimeRange(session.start_time, session.end_time)}</span>
+                </div>
+                <button type="button" class="modal-close" id="close-edit-op-modal">&times;</button>
+              </div>
+              <form id="edit-op-form" class="modal-body">
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label for="edit-op-date">Date</label>
+                    <input type="date" id="edit-op-date" name="date" class="input-field" value="${session.date}" required>
+                    <div class="field-error" id="edit-op-date-error" aria-live="polite"></div>
+                  </div>
+                  <div class="form-group">
+                    <label for="edit-op-start-time">Start time</label>
+                    <input type="time" id="edit-op-start-time" name="start_time" class="input-field" value="${session.start_time}" required>
+                    <div class="field-error" id="edit-op-start-time-error" aria-live="polite"></div>
+                  </div>
+                  <div class="form-group">
+                    <label for="edit-op-end-time">End time</label>
+                    <input type="time" id="edit-op-end-time" name="end_time" class="input-field" value="${session.end_time}" required>
+                    <div class="field-error" id="edit-op-end-time-error" aria-live="polite"></div>
+                  </div>
+                  <div class="form-group form-group-full">
+                    <label>Court(s)</label>
+                    <div class="court-chips" id="edit-op-courts-chips" role="group" aria-label="Select courts"></div>
+                    <input type="hidden" id="edit-op-courts" name="court_ids" value="${escapeHtml(preselectedCourtIds.join(','))}">
+                    <div class="field-error" id="edit-op-courts-error" aria-live="polite"></div>
+                  </div>
+                  <div class="form-group">
+                    <label for="edit-op-max-players">Max players</label>
+                    <div class="input-with-stepper">
+                      <button type="button" class="stepper-btn" data-action="decrement" aria-label="Decrease max players">−</button>
+                      <input type="number" id="edit-op-max-players" name="max_players" class="input-field" min="1" max="100" value="${session.max_players}" required>
+                      <button type="button" class="stepper-btn" data-action="increment" aria-label="Increase max players">+</button>
+                    </div>
+                    <div class="field-error" id="edit-op-max-players-error" aria-live="polite"></div>
+                  </div>
+                  <div class="form-group">
+                    <label for="edit-op-fee">Fee per person</label>
+                    <div class="input-with-prefix">
+                      <span class="input-prefix">PHP</span>
+                      <input type="number" id="edit-op-fee" name="fee_per_person" class="input-field" min="0" max="10000" step="1" value="${session.fee_per_person}" required>
+                    </div>
+                    <div class="field-error" id="edit-op-fee-error" aria-live="polite"></div>
+                  </div>
+                  <div class="form-group form-group-full">
+                    <label for="edit-op-note">Note (optional)</label>
+                    <textarea id="edit-op-note" name="note" class="input-field" placeholder="e.g., Beginner friendly, bring your own paddle" maxlength="500" rows="3">${escapeHtml(session.note || '')}</textarea>
+                  </div>
+                </div>
+                <div class="modal-actions">
+                  <button type="button" class="btn btn-outline" id="cancel-edit-op">Cancel</button>
+                  <button type="submit" class="btn btn-primary" id="edit-op-submit-btn">
+                    <span class="btn-text">Save changes</span>
+                    <span class="btn-loading hidden"><span class="loading-spinner btn-spinner"></span>Saving…</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        `;
+
+        document.body.insertAdjacentHTML('beforeend', modalHtml);
+        document.getElementById('close-edit-op-modal').addEventListener('click', () => {
+          document.getElementById('edit-op-modal').remove();
+        });
+        document.getElementById('cancel-edit-op').addEventListener('click', () => {
+          document.getElementById('edit-op-modal').remove();
+        });
+        document.getElementById('edit-op-modal').addEventListener('click', (e) => {
+          if (e.target.id === 'edit-op-modal') document.getElementById('edit-op-modal').remove();
+        });
+
+        renderCourtChipsForEdit(preselectedCourtIds);
+
+        const editForm = document.getElementById('edit-op-form');
+        const dateInput = document.getElementById('edit-op-date');
+        const startTimeInput = document.getElementById('edit-op-start-time');
+        const endTimeInput = document.getElementById('edit-op-end-time');
+        const courtsHidden = document.getElementById('edit-op-courts');
+        const maxPlayersInput = document.getElementById('edit-op-max-players');
+        const feeInput = document.getElementById('edit-op-fee');
+        const submitBtn = document.getElementById('edit-op-submit-btn');
+
+        function showFieldError(input, errorEl, message) {
+          if (input) input.classList.add('input-error');
+          if (errorEl) errorEl.textContent = message;
+        }
+        function clearFieldError(input, errorEl) {
+          if (input) input.classList.remove('input-error');
+          if (errorEl) errorEl.textContent = '';
+        }
+        function clearAllErrors() {
+          ['edit-op-date', 'edit-op-start-time', 'edit-op-end-time', 'edit-op-courts', 'edit-op-max-players', 'edit-op-fee'].forEach((id) => {
+            const input = document.getElementById(id);
+            const errorEl = document.getElementById(id + '-error');
+            clearFieldError(input, errorEl);
+          });
+        }
+        function setSubmitting(isSubmitting) {
+          if (!submitBtn) return;
+          const btnText = submitBtn.querySelector('.btn-text');
+          const btnLoading = submitBtn.querySelector('.btn-loading');
+          if (btnText) btnText.classList.toggle('hidden', isSubmitting);
+          if (btnLoading) btnLoading.classList.toggle('hidden', !isSubmitting);
+          submitBtn.disabled = isSubmitting;
+        }
+
+        const stepperContainer = document.querySelector('#edit-op-modal .input-with-stepper');
+        if (stepperContainer) {
+          stepperContainer.querySelectorAll('.stepper-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const action = btn.dataset.action;
+              const current = Number(maxPlayersInput.value) || 16;
+              if (action === 'increment' && current < 100) maxPlayersInput.value = current + 1;
+              if (action === 'decrement' && current > 1) maxPlayersInput.value = current - 1;
+              maxPlayersInput.dispatchEvent(new Event('change'));
+            });
+          });
+        }
+
+        [dateInput, startTimeInput, endTimeInput, maxPlayersInput, feeInput].forEach((input) => {
+          if (input) {
+            input.addEventListener('input', () => clearFieldError(input, document.getElementById(input.id + '-error')));
+            input.addEventListener('blur', () => clearFieldError(input, document.getElementById(input.id + '-error')));
+          }
+        });
+
+        const editCourtsChips = document.getElementById('edit-op-courts-chips');
+        if (editCourtsChips) {
+          editCourtsChips.addEventListener('click', (e) => {
+            const chip = e.target.closest('.court-chip');
+            if (chip) clearFieldError(courtsHidden, document.getElementById('edit-op-courts-error'));
+          });
+        }
+
+        editForm.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          if (submitBtn && submitBtn.disabled) return;
+          clearAllErrors();
+
+          const courtIds = (courtsHidden?.value || '').split(',').filter(Boolean);
+          const date = dateInput?.value || '';
+          const start_time = startTimeInput?.value || '';
+          const end_time = endTimeInput?.value || '';
+          const max_players = Number(maxPlayersInput?.value || 16);
+          const fee_per_person = Number(feeInput?.value || 200);
+          const note = document.getElementById('edit-op-note')?.value || '';
+
+          let hasError = false;
+
+          if (!date) {
+            showFieldError(dateInput, document.getElementById('edit-op-date-error'), 'Choose a date for the open play session.');
+            hasError = true;
+          }
+          if (!start_time || !end_time) {
+            if (!start_time) showFieldError(startTimeInput, document.getElementById('edit-op-start-time-error'), 'Choose a start time.');
+            if (!end_time) showFieldError(endTimeInput, document.getElementById('edit-op-end-time-error'), 'Choose an end time.');
+            hasError = true;
+          }
+          if (!courtIds.length) {
+            showFieldError(courtsHidden, document.getElementById('edit-op-courts-error'), 'Select at least one court.');
+            hasError = true;
+          }
+          if (!courtIds.every((id) => adminState.courts.some((court) => String(court.id) === id && court.active))) {
+            showFieldError(courtsHidden, document.getElementById('edit-op-courts-error'), 'A selected court is no longer active. Choose an active court and try again.');
+            hasError = true;
+          }
+          if (start_time && end_time && start_time >= end_time) {
+            showFieldError(endTimeInput, document.getElementById('edit-op-end-time-error'), 'End time must be after start time.');
+            hasError = true;
+          }
+          if (!Number.isInteger(max_players) || max_players < 1 || max_players > 100) {
+            showFieldError(maxPlayersInput, document.getElementById('edit-op-max-players-error'), 'Max players must be between 1 and 100.');
+            hasError = true;
+          }
+          if (!Number.isInteger(fee_per_person) || fee_per_person < 0 || fee_per_person > 10000) {
+            showFieldError(feeInput, document.getElementById('edit-op-fee-error'), 'Fee must be a whole number between 0 and 10000.');
+            hasError = true;
+          }
+
+          if (hasError) return;
+
+          setSubmitting(true);
+          try {
+            console.debug('[admin] Updating open play session...', { sessionId, courtIds, date, start_time, end_time, max_players, fee_per_person });
+            await updateOpenPlaySession(sessionId, { court_ids: courtIds, date, start_time, end_time, max_players, fee_per_person, note });
+            console.debug('[admin] Session updated, closing modal and refreshing list');
+            document.getElementById('edit-op-modal').remove();
+            showAlert('Session updated.', 'success');
+            await loadOpenPlaySessions();
+          } catch (err) {
+            console.error('[admin] Failed to update open play session:', err);
+            showAlert('Failed to update session: ' + (err.message || 'Unknown error'), 'error');
+          } finally {
+            setSubmitting(false);
+          }
         });
       } catch (err) {
-        showAlert('Failed to load courts: ' + err.message, 'error');
+        showAlert('Failed to load session: ' + err.message, 'error');
+      }
+    }
+
+    async function handleMarkPaid(button) {
+      const id = button.dataset.id;
+      const booking = adminState.bookings.find((b) => b.id === id || b.booking_code === id);
+      if (!booking || savingPayments.has(id)) return;
+      const confirmed = await openPaymentConfirmDialog(booking);
+      if (!confirmed) return;
+      savingPayments.add(id);
+      renderTable();
+      try {
+        await setReservationPayment(booking, adminState.adminUid);
+        const updated = adminState.bookings.find((b) => b.id === id || b.booking_code === id);
+        if (updated) {
+          updated.status = 'confirmed';
+          updated.paid_at = new Date();
+          updated.marked_paid_by = adminState.adminUid;
+        }
+        renderStats();
+        renderTable();
+        showAlert(`Payment recorded for ${escapeHtml(booking.booking_code || id)}.`, 'success');
+      } catch (err) {
+        showAlert('Failed to record payment: ' + escapeHtml(err.message), 'error');
+      } finally {
+        savingPayments.delete(id);
+        renderTable();
+      }
+    }
+
+    async function handleMarkUnpaid(button) {
+      const id = button.dataset.id;
+      const booking = adminState.bookings.find((b) => b.id === id || b.booking_code === id);
+      if (!booking || savingPayments.has(id)) return;
+      const confirmed = await openPaymentConfirmDialog(booking, { undo: true });
+      if (!confirmed) return;
+      const previousStatus = previousAwaitingStatus(booking);
+      savingPayments.add(id);
+      renderTable();
+      try {
+        await setReservationPayment(booking, adminState.adminUid, true);
+        const updated = adminState.bookings.find((b) => b.id === id || b.booking_code === id);
+        if (updated) updated.status = previousStatus;
+        renderStats();
+        renderTable();
+        showAlert(`Payment reversed for ${escapeHtml(booking.booking_code || id)}.`, 'success');
+      } catch (err) {
+        showAlert('Failed to reverse payment: ' + escapeHtml(err.message), 'error');
+      } finally {
+        savingPayments.delete(id);
+        renderTable();
+      }
+    }
+
+    function openCancelConfirmDialog(booking) {
+      return new Promise((resolve) => {
+        document.getElementById('admin-cancel-dialog')?.remove();
+        const modal = document.createElement('div');
+        modal.className = 'modal-overlay';
+        modal.id = 'admin-cancel-dialog';
+        modal.innerHTML = `
+          <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="admin-cancel-title">
+            <div class="modal-header">
+              <h3 id="admin-cancel-title">Cancel reservation</h3>
+              <button type="button" class="modal-close" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+              <p id="admin-cancel-message"></p>
+              <div class="form-group">
+                <label for="cancel-reason">Reason (optional)</label>
+                <textarea id="cancel-reason" class="input-field" rows="3" maxlength="500" placeholder="e.g., Guest requested cancellation, no-show, etc."></textarea>
+              </div>
+            </div>
+            <div class="modal-actions">
+              <button type="button" class="btn btn-outline" id="cancel-keep">Keep booking</button>
+              <button type="button" class="btn btn-danger" id="cancel-confirm">Cancel booking</button>
+            </div>
+          </div>`;
+        const code = booking.booking_code || booking.id;
+        const amount = Number(booking.total_price ?? booking.fee_per_person ?? booking.hourly_rate ?? 500)
+          .toLocaleString('en-PH', { style: 'currency', currency: 'PHP' });
+        const method = booking.payment_method === 'cash' ? 'Cash at the court' : 'Online payment';
+        const courtName = booking.court_name || booking.courts?.name || 'Court ' + booking.court_id;
+        const timeLabel = formatSlotLabel(booking.time_slot);
+        modal.querySelector('#admin-cancel-message').textContent =
+          `Cancel reservation ${code} for ${booking.guest_name || 'Guest'}, ${courtName}, ${timeLabel}? This frees the slot for other players.`;
+        const confirmButton = modal.querySelector('#cancel-confirm');
+        const keepButton = modal.querySelector('#cancel-keep');
+        const reasonInput = modal.querySelector('#cancel-reason');
+        const settle = (value) => {
+          modal.remove();
+          resolve(value);
+        };
+        modal.querySelector('.modal-close').onclick = () => settle({ confirmed: false });
+        keepButton.onclick = () => settle({ confirmed: false });
+        confirmButton.onclick = () => settle({ confirmed: true, reason: reasonInput.value.trim() });
+        modal.onclick = (event) => { if (event.target === modal) settle({ confirmed: false }); };
+        document.body.append(modal);
+        keepButton.focus();
+      });
+    }
+
+    async function handleCancelBooking(button) {
+      const id = button.dataset.id;
+      const booking = adminState.bookings.find((b) => b.id === id || b.booking_code === id);
+      if (!booking || savingPayments.has(id)) return;
+      const result = await openCancelConfirmDialog(booking);
+      if (!result.confirmed) return;
+      savingPayments.add(id);
+      renderTable();
+      try {
+        await cancelBooking(id, adminState.adminUid, result.reason);
+        const updated = adminState.bookings.find((b) => b.id === id || b.booking_code === id);
+        if (updated) updated.status = 'cancelled';
+        renderStats();
+        renderTable();
+        showAlert(`Reservation ${escapeHtml(booking.booking_code || id)} cancelled.`, 'success');
+      } catch (err) {
+        showAlert('Failed to cancel reservation: ' + escapeHtml(err.message), 'error');
+      } finally {
+        savingPayments.delete(id);
+        renderTable();
+      }
+    }
+
+    async function handleRemoveSignup(button) {
+      const id = button.dataset.id;
+      const signup = adminState.bookings.find((b) => b.id === id || b.booking_code === id);
+      if (!signup || signup.type !== 'open_play') return;
+      if (!confirm('Remove this player from the open play session?')) return;
+      savingPayments.add(id);
+      renderTable();
+      try {
+        await removeOpenPlaySignup(id);
+        const updated = adminState.bookings.find((b) => b.id === id || b.booking_code === id);
+        if (updated) updated.status = 'cancelled';
+        renderStats();
+        renderTable();
+        showAlert(`Player removed from open play session.`, 'success');
+      } catch (err) {
+        showAlert('Failed to remove player: ' + escapeHtml(err.message), 'error');
+      } finally {
+        savingPayments.delete(id);
+        renderTable();
       }
     }
 
     async function initAdmin() {
-      const isAdmin = await requireAdmin();
-      if (!isAdmin) return;
-
-      const { data: { user } } = await supabaseClient.auth.getUser();
-      if (user?.email) {
-        document.getElementById('admin-avatar').textContent = getInitials(user.email);
+      let isAdmin;
+      let user;
+      try {
+        setAdminView(getViewFromHash());
+      } catch (err) {
+        logAdminSetupError('section hash', err);
+      }
+      try {
+        isAdmin = await requireAdmin();
+        if (!isAdmin) return;
+        user = await waitForAuth();
+      } catch (err) {
+        console.error('[admin] Failed to initialize admin session:', err);
+        showAlert('Unable to initialize the admin session: ' + err.message, 'error');
+        return;
       }
 
-      document.getElementById('admin-current-date').textContent = formatDateLabel(new Date());
+      if (!isAdmin) return;
 
-      document.getElementById('booking-search').addEventListener('input', renderTable);
-      document.getElementById('booking-date-filter').addEventListener('input', renderTable);
-      document.getElementById('status-filter').addEventListener('change', renderTable);
+      adminState.adminUid = user?.uid || null;
+      initAdminPaymentQr(document.getElementById('admin-payment-qr'));
 
-      document.querySelector('.sidebar-link[data-view="bookings"]').addEventListener('click', () => setAdminView('bookings'));
-      document.querySelector('.sidebar-link[data-view="courts"]').addEventListener('click', () => setAdminView('courts'));
-      document.querySelectorAll('.admin-top-link')[0].addEventListener('click', () => setAdminView('bookings'));
-      document.querySelectorAll('.admin-top-link')[1].addEventListener('click', () => setAdminView('courts'));
+      if (user?.email) {
+        const avatar = getAdminElement('admin-avatar');
+        if (avatar) avatar.textContent = getInitials(user.email);
+      }
 
-      document.getElementById('court-form').addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const name = document.getElementById('new-court-name').value.trim();
-        if (!name) return;
-        try {
-          await createCourt(name);
-          document.getElementById('new-court-name').value = '';
-          loadCourts();
-          showAlert('Court added successfully.', 'success');
-        } catch (err) {
-          showAlert('Failed to add court: ' + err.message, 'error');
+      const currentDate = getAdminElement('admin-current-date');
+      if (currentDate) currentDate.textContent = formatDateLabel(new Date());
+
+      try {
+        const navLinks = document.querySelectorAll('.sidebar-link[data-view], .admin-top-link[data-view]');
+        if (!navLinks.length) console.error('[admin] Missing required navigation elements: [data-view]');
+        navLinks.forEach((link) => {
+          const view = link.dataset.view;
+          if (view) link.addEventListener('click', () => setAdminView(view));
+        });
+      } catch (err) {
+        logAdminSetupError('navigation', err);
+      }
+
+      try {
+        const search = getAdminElement('booking-search');
+        const dateFilter = getAdminElement('booking-date-filter');
+        const statusFilter = getAdminElement('status-filter');
+        const exportButton = getAdminElement('export-btn');
+        if (search) search.addEventListener('input', renderTable);
+        if (dateFilter) dateFilter.addEventListener('input', renderTable);
+        if (statusFilter) statusFilter.addEventListener('change', renderTable);
+        const tableWrap = getAdminElement('bookings-table-wrap');
+        if (tableWrap) {
+          tableWrap.addEventListener('click', async (event) => {
+            const markBtn = event.target.closest('.mark-paid-btn');
+            if (markBtn) { await handleMarkPaid(markBtn); return; }
+            const unpaidBtn = event.target.closest('.mark-unpaid-btn');
+            if (unpaidBtn) { await handleMarkUnpaid(unpaidBtn); return; }
+            const cancelBtn = event.target.closest('.cancel-booking-btn');
+            if (cancelBtn) { await handleCancelBooking(cancelBtn); return; }
+            const removeBtn = event.target.closest('.remove-signup-btn');
+            if (removeBtn) { await handleRemoveSignup(removeBtn); return; }
+          });
         }
-      });
+        if (exportButton) {
+          exportButton.addEventListener('click', () => {
+            const rows = getVisibleRows();
+            const headers = ['type', 'reservation_code', 'guest_name', 'court', 'date', 'time_slot', 'payment_method', 'status', 'hourly_rate', 'total_price'];
+            const csv = [headers.join(',')].concat(rows.map((row) => {
+              const values = [
+                row.type === 'open_play' ? 'Open play' : 'Court booking',
+                row.booking_code || row.id,
+                row.guest_name,
+                row.court_name || row.courts?.name || 'Court ' + row.court_id,
+                row.date,
+                row.time_slot,
+                row.payment_method,
+                row.status,
+                row.hourly_rate || '',
+                row.total_price || ''
+              ];
+              return values.map((value) => `"${String(value || '').replace(/"/g, '""')}"`).join(',');
+            })).join('\n');
 
-      document.getElementById('export-btn').addEventListener('click', () => {
-        const rows = getVisibleRows();
-        const headers = ['reservation_code', 'guest_name', 'court', 'date', 'time_slot', 'payment_method', 'status'];
-        const csv = [headers.join(',')].concat(rows.map((row) => {
-          const values = [
-            row.booking_code,
-            row.guest_name,
-            row.courts?.name || 'Court ' + row.court_id,
-            row.date,
-            row.time_slot,
-            row.payment_method,
-            row.status
-          ];
-          return values.map((value) => `"${String(value || '').replace(/"/g, '""')}"`).join(',');
-        })).join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'bookings-export.csv';
+            link.click();
+            URL.revokeObjectURL(url);
+          });
+        }
+      } catch (err) {
+        logAdminSetupError('Bookings section', err);
+      }
 
-        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'bookings-export.csv';
-        link.click();
-        URL.revokeObjectURL(url);
-      });
+      try {
+        const courtForm = getAdminElement('court-form');
+        if (courtForm) {
+          courtForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const nameInput = getAdminElement('new-court-name');
+            const rateInput = getAdminElement('new-court-rate');
+            const openInput = getAdminElement('new-court-open');
+            const closeInput = getAdminElement('new-court-close');
+            if (!nameInput || !rateInput || !openInput || !closeInput) {
+              showAlert('Unable to add court: required fields are missing.', 'error');
+              return;
+            }
+            const name = nameInput.value.trim();
+            const rate = Number(rateInput.value);
+            const openTime = openInput.value;
+            const closeTime = closeInput.value;
+            if (!name) {
+              showAlert('Enter a court name.', 'error');
+              return;
+            }
+            if (!Number.isInteger(rate) || rate < 0 || rate > 10000) {
+              showAlert('Rate must be a whole number between 0 and 10000.', 'error');
+              return;
+            }
+            if (!openTime || !closeTime) {
+              showAlert('Opening and closing times are required.', 'error');
+              return;
+            }
+            try {
+              await createCourt(name, rate, openTime, closeTime);
+              nameInput.value = '';
+              rateInput.value = '';
+              openInput.value = '16:00';
+              closeInput.value = '02:00';
+              showAlert('Court added successfully.', 'success');
+            } catch (err) {
+              showAlert('Failed to add court: ' + err.message, 'error');
+            }
+          });
+        }
+      } catch (err) {
+        logAdminSetupError('Courts section', err);
+      }
 
-      await loadBookings();
-      await loadCourts();
+      try {
+        const openPlayForm = getAdminElement('open-play-form');
+        if (openPlayForm) {
+          const dateInput = getAdminElement('op-date');
+          const startTimeInput = getAdminElement('op-start-time');
+          const endTimeInput = getAdminElement('op-end-time');
+          const courtsHidden = getAdminElement('op-courts');
+          const maxPlayersInput = getAdminElement('op-max-players');
+          const feeInput = getAdminElement('op-fee');
+          const noteInput = getAdminElement('op-note');
+          const noteCount = getAdminElement('op-note-count');
+          const submitBtn = getAdminElement('op-submit-btn');
+          const clearBtn = getAdminElement('op-clear-btn');
+          const courtsChips = getAdminElement('op-courts-chips');
+
+          function showFieldError(input, errorEl, message) {
+            if (input) input.classList.add('input-error');
+            if (errorEl) errorEl.textContent = message;
+          }
+          function clearFieldError(input, errorEl) {
+            if (input) input.classList.remove('input-error');
+            if (errorEl) errorEl.textContent = '';
+          }
+          function clearAllErrors() {
+            ['op-date', 'op-start-time', 'op-end-time', 'op-courts', 'op-max-players', 'op-fee'].forEach((id) => {
+              const input = getAdminElement(id);
+              const errorEl = getAdminElement(id + '-error');
+              clearFieldError(input, errorEl);
+            });
+          }
+          function setSubmitting(isSubmitting) {
+            if (!submitBtn) return;
+            const btnText = submitBtn.querySelector('.btn-text');
+            const btnLoading = submitBtn.querySelector('.btn-loading');
+            if (btnText) btnText.classList.toggle('hidden', isSubmitting);
+            if (btnLoading) btnLoading.classList.toggle('hidden', !isSubmitting);
+            submitBtn.disabled = isSubmitting;
+          }
+
+          if (noteInput && noteCount) {
+            noteInput.addEventListener('input', () => {
+              noteCount.textContent = noteInput.value.length;
+            });
+          }
+
+          if (maxPlayersInput) {
+            maxPlayersInput.addEventListener('change', () => {
+              const val = Number(maxPlayersInput.value);
+              if (val < 1) maxPlayersInput.value = 1;
+              if (val > 100) maxPlayersInput.value = 100;
+            });
+          }
+
+          if (courtsChips) {
+            courtsChips.addEventListener('click', (e) => {
+              const chip = e.target.closest('.court-chip');
+              if (chip) {
+                clearFieldError(courtsHidden, getAdminElement('op-courts-error'));
+              }
+            });
+          }
+
+          [dateInput, startTimeInput, endTimeInput, maxPlayersInput, feeInput].forEach((input) => {
+            if (input) {
+              input.addEventListener('input', () => clearFieldError(input, getAdminElement(input.id + '-error')));
+              input.addEventListener('blur', () => clearFieldError(input, getAdminElement(input.id + '-error')));
+            }
+          });
+
+          const stepperContainer = document.querySelector('.input-with-stepper');
+          if (stepperContainer) {
+            stepperContainer.querySelectorAll('.stepper-btn').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const action = btn.dataset.action;
+                const current = Number(maxPlayersInput.value) || 16;
+                if (action === 'increment' && current < 100) maxPlayersInput.value = current + 1;
+                if (action === 'decrement' && current > 1) maxPlayersInput.value = current - 1;
+                maxPlayersInput.dispatchEvent(new Event('change'));
+              });
+            });
+          }
+
+          if (clearBtn) {
+            clearBtn.addEventListener('click', () => {
+              openPlayForm.reset();
+              adminState.selectedCourtIds = [];
+              renderCourtChips();
+              if (noteCount) noteCount.textContent = '0';
+              clearAllErrors();
+            });
+          }
+
+          openPlayForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (submitBtn && submitBtn.disabled) return;
+            clearAllErrors();
+
+            const courtIds = (courtsHidden?.value || '').split(',').filter(Boolean);
+            const date = dateInput?.value || '';
+            const start_time = startTimeInput?.value || '';
+            const end_time = endTimeInput?.value || '';
+            const max_players = Number(maxPlayersInput?.value || 16);
+            const fee_per_person = Number(feeInput?.value || 200);
+            const note = noteInput?.value || '';
+
+            let hasError = false;
+
+            if (!date) {
+              showFieldError(dateInput, getAdminElement('op-date-error'), 'Choose a date for the open play session.');
+              hasError = true;
+            }
+            if (!start_time || !end_time) {
+              if (!start_time) showFieldError(startTimeInput, getAdminElement('op-start-time-error'), 'Choose a start time.');
+              if (!end_time) showFieldError(endTimeInput, getAdminElement('op-end-time-error'), 'Choose an end time.');
+              hasError = true;
+            }
+            if (!courtIds.length) {
+              showFieldError(courtsHidden, getAdminElement('op-courts-error'), 'Select at least one court.');
+              hasError = true;
+            }
+            if (!courtIds.every((id) => adminState.courts.some((court) => String(court.id) === id && court.active))) {
+              showFieldError(courtsHidden, getAdminElement('op-courts-error'), 'A selected court is no longer active. Choose an active court and try again.');
+              hasError = true;
+            }
+            if (start_time && end_time && start_time >= end_time) {
+              showFieldError(endTimeInput, getAdminElement('op-end-time-error'), 'End time must be after start time.');
+              hasError = true;
+            }
+            if (!Number.isInteger(max_players) || max_players < 1 || max_players > 100) {
+              showFieldError(maxPlayersInput, getAdminElement('op-max-players-error'), 'Max players must be between 1 and 100.');
+              hasError = true;
+            }
+            if (!Number.isInteger(fee_per_person) || fee_per_person < 0 || fee_per_person > 10000) {
+              showFieldError(feeInput, getAdminElement('op-fee-error'), 'Fee must be a whole number between 0 and 10000.');
+              hasError = true;
+            }
+
+            if (hasError) return;
+
+            setSubmitting(true);
+            try {
+              console.debug('[admin] Creating open play session...', { courtIds, date, start_time, end_time, max_players, fee_per_person });
+              await createOpenPlaySession({ court_ids: courtIds, date, start_time, end_time, max_players, fee_per_person, note });
+              console.debug('[admin] Session created, resetting form and refreshing list');
+              openPlayForm.reset();
+              adminState.selectedCourtIds = [];
+              renderCourtChips();
+              if (noteCount) noteCount.textContent = '0';
+              showAlert('Open play session created.', 'success');
+              await loadOpenPlaySessions();
+              console.debug('[admin] Open play session creation complete');
+            } catch (err) {
+              console.error('[admin] Failed to create open play session:', err);
+              showAlert('Failed to create session: ' + (err.message || 'Unknown error'), 'error');
+            } finally {
+              setSubmitting(false);
+            }
+          });
+        }
+      } catch (err) {
+        logAdminSetupError('Open play section', err);
+      }
+
+      // Open play filter tabs
+      try {
+        const filterTabs = document.querySelectorAll('#open-play-view .segmented-tab');
+        filterTabs.forEach((tab) => {
+          tab.addEventListener('click', () => {
+            currentOpenPlayFilter = tab.dataset.filter;
+            filterTabs.forEach((t) => {
+              t.classList.toggle('active', t === tab);
+              t.setAttribute('aria-selected', t === tab);
+            });
+            loadOpenPlaySessions();
+          });
+        });
+      } catch (err) {
+        logAdminSetupError('Open play filter tabs', err);
+      }
+
+      try {
+        await loadBookings();
+      } catch (err) {
+        logAdminSetupError('Bookings section loading', err);
+      }
+      try {
+        await loadCourts();
+      } catch (err) {
+        logAdminSetupError('Courts section loading', err);
+      }
+      try {
+        await loadOpenPlaySessions();
+      } catch (err) {
+        logAdminSetupError('Open play section loading', err);
+      }
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-      if (typeof initSupabase === 'function') initSupabase();
+      initFirebase();
+      window.addEventListener('hashchange', () => {
+        setAdminView(getViewFromHash());
+      });
       initAdmin();
     });
   </script>

@@ -4,13 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Admin Login · Pickleball courts</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏓</text></svg>">
   <link rel="stylesheet" href="styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="firebase-config.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 </head>
-<body class="login-body">
-  <main class="login-shell">
-    <div class="login-card">
-      <div class="login-brand">
+<body class="auth-body">
+  <main class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-brand">
         <a href="index.html" class="nav-brand" aria-label="Pickleball courts - Home">
           <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
           <span class="nav-wordmark">Pickleball courts</span>
@@ -18,14 +22,14 @@
         <span class="admin-tag">Admin</span>
       </div>
 
-      <div class="login-header">
+      <div class="auth-header">
         <h1>Sign in</h1>
         <p>Enter your credentials to access the admin panel.</p>
       </div>
 
       <div id="alert-container"></div>
 
-      <form id="login-form" class="login-form" novalidate>
+      <form id="login-form" class="auth-form" novalidate>
         <div class="form-group">
           <label for="email">Email</label>
           <input class="input-field" type="email" id="email" name="email" required autocomplete="email" placeholder="admin@example.com" aria-required="true">
@@ -33,31 +37,42 @@
 
         <div class="form-group">
           <label for="password">Password</label>
-          <input class="input-field" type="password" id="password" name="password" required autocomplete="current-password" placeholder="••••••••" aria-required="true">
+          <div class="auth-password-field">
+            <input class="input-field" type="password" id="password" name="password" required autocomplete="current-password" placeholder="••••••••" aria-required="true">
+            <button type="button" class="auth-password-toggle" id="password-toggle" aria-controls="password" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
         </div>
 
-        <button type="submit" class="btn btn-primary login-submit">Sign in →</button>
+        <button type="submit" class="btn btn-primary auth-submit">Sign in →</button>
       </form>
 
-      <a href="index.html" class="login-back">← Back to home</a>
-      </div>
-
-      <p class="login-link">
+      <p class="auth-link">
         Don't have an account? <a href="admin-register.html">Create one</a>
       </p>
 
-    <p class="login-footnote">Pickleball courts · Staff access only</p>
+      <p class="auth-footnote">Pickleball courts · Staff access only</p>
+    </div>
   </main>
 
   <script src="app.js"></script>
   <script>
     const form = document.getElementById('login-form');
+    const passwordInput = document.getElementById('password');
+    const passwordToggle = document.getElementById('password-toggle');
+
+    passwordToggle.addEventListener('click', () => {
+      const show = passwordInput.type === 'password';
+      passwordInput.type = show ? 'text' : 'password';
+      passwordToggle.textContent = show ? 'Hide' : 'Show';
+      passwordToggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      passwordToggle.setAttribute('aria-pressed', String(show));
+    });
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
 
       const email = document.getElementById('email').value.trim();
-      const password = document.getElementById('password').value;
+      const password = passwordInput.value;
       const submitBtn = form.querySelector('button[type="submit"]');
 
       if (!email || !password) {
@@ -68,14 +83,10 @@
       showLoading(submitBtn);
 
       try {
-        const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        await firebase.auth().signInWithEmailAndPassword(email, password);
 
-        if (error) throw error;
-
-        const { data: profile } = await supabaseClient.from('profiles').select('is_admin').eq('id', data.user.id).single();
-
-        if (!profile?.is_admin) {
-          await supabaseClient.auth.signOut();
+        if (!(await checkAdmin())) {
+          await firebase.auth().signOut();
           throw new Error('Access denied. Admin privileges required.');
         }
 
@@ -84,11 +95,9 @@
       } catch (err) {
         hideLoading(submitBtn);
         let message = err.message;
-        if (err.message.includes('Invalid login credentials')) {
+        if (err.code === 'auth/invalid-credential' || err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password') {
           message = 'Invalid email or password. Please try again.';
-        } else if (err.message.includes('Email not confirmed')) {
-          message = 'Please confirm your email address before signing in.';
-        } else if (err.message.includes('Too many requests')) {
+        } else if (err.code === 'auth/too-many-requests') {
           message = 'Too many login attempts. Please wait a moment and try again.';
         }
         showAlert(message, 'error');

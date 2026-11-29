@@ -1,0 +1,704 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.get('staff', false) == true;
+    }
+
+    function ownsReservation(reservation) {
+      return request.auth != null && reservation.get('owner_uid', '') == request.auth.uid;
+    }
+
+    function canReadChat(parent) {
+      return isAdmin() || (request.auth != null && exists(parent) && ownsReservation(get(parent).data));
+    }
+
+    // Optional attachment fields are read through get() and only dereferenced when
+    // attachment_base64 is present, so a text-only message never evaluates a null field.
+    function validChatMessage(parent, bookingId) {
+      let message = request.resource.data;
+      let hasBase64 = message.get('attachment_base64', null) is string && message.get('attachment_base64', null).size() > 0;
+      let hasRefNumber = message.get('attachment_refNumber', null) is string && message.get('attachment_refNumber', null).size() > 0;
+      let hasAttachment = hasBase64 || hasRefNumber;
+      let hasText = message.text is string && message.text.matches('(?s).*[^[:space:]].*');
+      let parentData = get(parent).data;
+      let parentGuestName = parentData.get('guest_name', '');
+      return request.auth != null
+        && exists(parent)
+        && message.keys().hasAll([
+          'booking_id', 'created_at', 'image_url', 'sender_name', 'sender_type', 'senderRole', 'senderUid', 'text'
+        ])
+        && message.keys().hasOnly([
+          'attachment_base64', 'attachment_contentType', 'attachment_name', 'attachment_size', 'attachment_refNumber',
+          'booking_id', 'created_at', 'image_url', 'sender_name', 'sender_type',
+          'senderRole', 'senderUid', 'text'
+        ])
+        && message.booking_id == bookingId
+        && message.senderUid == request.auth.uid
+        && message.sender_name is string
+        && message.sender_name.size() > 0
+        && message.sender_name.size() <= 100
+        && message.text is string
+        && message.text.size() <= 2000
+        && message.created_at == request.time
+        && message.image_url == null
+        && (!hasAttachment
+          || validAttachmentMetadata(message))
+        && (hasText || hasAttachment)
+        && ((message.senderRole == 'customer' && message.sender_type == 'guest'
+            && ownsReservation(parentData) && message.sender_name == parentGuestName)
+          || (message.senderRole == 'admin' && message.sender_type == 'admin'
+            && message.sender_name == 'Front desk' && isAdmin()));
+    }
+    // Validate optional attachment metadata when a message carries a file.
+    function validAttachmentMetadata(message) {
+      let base64 = message.get('attachment_base64', null);
+      let contentType = message.get('attachment_contentType', null);
+      let name = message.get('attachment_name', null);
+      let size = message.get('attachment_size', null);
+      let refNumber = message.get('attachment_refNumber', null);
+      let hasBase64 = base64 is string && base64.size() > 0;
+      let hasRefNumber = refNumber is string && refNumber.size() > 0;
+      return (hasBase64 || hasRefNumber)
+        && (!hasBase64 || (contentType is string && contentType in ['image/jpeg', 'image/png']))
+        && (!hasBase64 || (name is string))
+        && (!hasBase64 || (size == null || (size is int && size >= 0 && size <= 5 * 1024 * 1024)))
+        && (!hasRefNumber || (refNumber is string));
+      }
+
+    function validBookingCode(code) {
+      // New format: PK- + 6-8 unambiguous chars (A-Z except I,O,L + 2-9)
+      // Old format: PK- + 24 hex chars (for backward compatibility)
+      // Character class: A-H, J-K, M-N, P-Z, 2-9 (excludes I, O, L, 0, 1)
+      return code.matches('PK-[A-HJ-KM-NP-Z2-9]{6,8}') || code.matches('PK-[A-F0-9]{24}');
+    }
+
+    function validOpenPlaySession(session) {
+      return session.keys().hasAll([
+          'court_ids', 'created_at', 'date', 'end_time', 'max_players', 'note',
+          'start_time', 'status', 'fee_per_person', 'signup_count'
+        ])
+        && session.keys().hasOnly([
+          'court_ids', 'created_at', 'date', 'end_time', 'max_players', 'note', 'start_time', 'status', 'fee_per_person', 'signup_count', 'updated_at', 'signup_claim_token'
+        ])
+        && session.court_ids is list
+        && session.court_ids.size() >= 1
+        && session.court_ids[0] is string
+        && session.date is string
+        && session.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && session.start_time is string
+        && session.start_time.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+        && session.end_time is string
+        && session.end_time.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+        && session.start_time < session.end_time
+        && session.max_players is int
+        && session.max_players >= 1
+        && session.max_players <= 100
+        && session.signup_count is int
+        && session.signup_count >= 0
+        && session.signup_count <= session.max_players
+        && session.fee_per_person is int
+        && session.fee_per_person >= 0
+        && session.fee_per_person <= 10000
+        && session.note is string
+        && session.note.size() <= 500
+        && (!session.keys().hasAny(['signup_claim_token'])
+          || (session.signup_claim_token is string && session.signup_claim_token.matches('[A-F0-9]{32}')))
+        && session.status in ['upcoming', 'active', 'cancelled']
+        && session.created_at is timestamp
+        && session.created_at == request.time;
+    }
+
+    function validSignup(signupId, signup) {
+      let sessionPath = /databases/$(database)/documents/open_play_sessions/$(signup.get('session_id', ''));
+      return signup.keys().hasAll([
+          'booking_code', 'created_at', 'guest_name', 'guest_phone', 'payment_method', 'session_id', 'status', 'fee_per_person', 'owner_uid'
+        ])
+        && signup.keys().hasOnly([
+          'booking_code', 'created_at', 'guest_name', 'guest_phone', 'payment_method', 'session_id', 'status', 'fee_per_person', 'owner_uid'
+        ])
+        && ownsReservation(signup)
+        && validBookingCode(signup.booking_code)
+        && signup.booking_code == signupId
+        && signup.session_id is string
+        && existsAfter(sessionPath)
+        && getAfter(sessionPath).data.status == 'upcoming'
+        && signup.guest_name is string
+        && signup.guest_name.size() >= 1
+        && signup.guest_name.size() <= 100
+        && signup.guest_phone is string
+        && signup.guest_phone.size() >= 7
+        && signup.guest_phone.size() <= 30
+        && signup.guest_phone.matches('^[0-9+\\-\\s]{7,30}$')
+        && signup.payment_method in ['cash', 'online']
+        && signup.status in ['awaiting_payment', 'awaiting_cash_payment', 'confirmed', 'cancelled']
+        && signup.fee_per_person is int
+        && signup.fee_per_person >= 0
+        && signup.fee_per_person <= 10000
+        && signup.fee_per_person == getAfter(sessionPath).data.fee_per_person
+        && signup.created_at is timestamp
+        && signup.created_at == request.time;
+    }
+
+    function validOpenPlaySignup(signupId, signup) {
+      let sessionId = signup.get('session_id', '__invalid__');
+      let sessionPath = /databases/$(database)/documents/open_play_sessions/$(sessionId);
+      let claimPath = /databases/$(database)/documents/open_play_sessions/$(sessionId)/signup_claims/$(signup.get('signup_claim_token', '00000000000000000000000000000000'));
+      return signup.keys().hasAll([
+          'booking_code', 'created_at', 'guest_name', 'guest_phone', 'payment_method',
+          'session_id', 'status', 'fee_per_person', 'signup_claim_token', 'owner_uid'
+        ])
+        && signup.keys().hasOnly([
+          'booking_code', 'created_at', 'guest_name', 'guest_phone', 'payment_method',
+          'session_id', 'status', 'fee_per_person', 'signup_claim_token', 'owner_uid'
+        ])
+        && ownsReservation(signup)
+        && !existsAfter(/databases/$(database)/documents/bookings/$(signupId))
+        && validBookingCode(signup.booking_code)
+        && signup.booking_code == signupId
+        && signup.session_id is string
+        && signup.signup_claim_token is string
+        && signup.signup_claim_token.matches('[A-F0-9]{32}')
+        && existsAfter(sessionPath)
+        && exists(sessionPath)
+        && existsAfter(claimPath)
+        && getAfter(sessionPath).data.get('status', '') == 'upcoming'
+        && getAfter(sessionPath).data.get('signup_claim_token', '') == signup.signup_claim_token
+        && getAfter(sessionPath).data.get('signup_count', -1)
+          == get(sessionPath).data.get('signup_count', -2) + 1
+        && getAfter(claimPath).data.get('booking_code', '') == signupId
+        && getAfter(claimPath).data.get('created_at', null) == request.time
+        && signup.guest_name is string
+        && signup.guest_name.size() >= 1
+        && signup.guest_name.size() <= 100
+        && signup.guest_phone is string
+        && signup.guest_phone.size() >= 7
+        && signup.guest_phone.size() <= 30
+        && signup.guest_phone.matches('^[0-9+\\-\\s]{7,30}$')
+        && signup.payment_method in ['cash', 'online']
+        && signup.status in ['awaiting_payment', 'awaiting_cash_payment']
+        && signup.fee_per_person is int
+        && signup.fee_per_person >= 0
+        && signup.fee_per_person <= 10000
+        && signup.fee_per_person == getAfter(sessionPath).data.fee_per_person
+        && signup.created_at is timestamp
+        && signup.created_at == request.time;
+    }
+
+    function validOpenPlaySessionUpdate() {
+      let session = request.resource.data;
+      let oldSession = resource.data;
+      return session.keys().hasAll([
+          'court_ids', 'created_at', 'date', 'end_time', 'max_players',
+          'start_time', 'status', 'fee_per_person', 'updated_at'
+        ])
+        && session.keys().hasOnly([
+          'court_ids', 'created_at', 'date', 'end_time', 'max_players', 'note', 'start_time', 'status', 'fee_per_person', 'signup_count', 'updated_at', 'signup_claim_token'
+        ])
+        && session.court_ids is list
+        && session.court_ids.size() >= 1
+        && session.court_ids[0] is string
+        && session.date is string
+        && session.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && session.start_time is string
+        && session.start_time.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+        && session.end_time is string
+        && session.end_time.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+        && session.start_time < session.end_time
+        && session.max_players is int
+        && session.max_players >= 1
+        && session.max_players <= 100
+        && (!session.keys().hasAny(['signup_count'])
+          || (session.signup_count is int
+            && session.signup_count >= 0
+            && session.signup_count <= session.max_players))
+        && session.fee_per_person is int
+        && session.fee_per_person >= 0
+        && session.fee_per_person <= 10000
+        && (!session.keys().hasAny(['note']) || (session.note is string && session.note.size() <= 500))
+        && (!session.keys().hasAny(['signup_claim_token'])
+          || (session.signup_claim_token is string && session.signup_claim_token.matches('[A-F0-9]{32}')))
+        && session.status in ['upcoming', 'active', 'cancelled']
+        && session.updated_at is timestamp
+        && session.updated_at == request.time
+        && oldSession.keys().hasAll(['created_at'])
+        && session.created_at == oldSession.created_at;
+    }
+
+    function validOpenPlaySignupCounterUpdate(sessionId) {
+      let session = request.resource.data;
+      let oldSession = resource.data;
+      let token = session.get('signup_claim_token', '00000000000000000000000000000000');
+      let claimPath = /databases/$(database)/documents/open_play_sessions/$(sessionId)/signup_claims/$(token);
+      let bookingCode = existsAfter(claimPath)
+        ? getAfter(claimPath).data.get('booking_code', 'PK-AAAAAA')
+        : 'PK-AAAAAA';
+      let signupPath = /databases/$(database)/documents/open_play_signups/$(bookingCode);
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['signup_count', 'signup_claim_token', 'updated_at'])
+        && session.get('signup_count', -1) is int
+        && oldSession.get('signup_count', -1) is int
+        && session.get('max_players', -1) is int
+        && session.get('signup_count', -1) == oldSession.get('signup_count', -1) + 1
+        && session.get('signup_count', -1) <= session.get('max_players', -1)
+        && session.get('status', '') == 'upcoming'
+        && token is string
+        && token.matches('[A-F0-9]{32}')
+        && session.get('updated_at', null) is timestamp
+        && session.get('updated_at', null) == request.time
+        && existsAfter(claimPath)
+        && bookingCode is string
+        && validBookingCode(bookingCode)
+        && existsAfter(signupPath)
+        && validOpenPlaySignup(bookingCode, getAfter(signupPath).data);
+    }
+
+    function validOpenPlaySignupClaim(sessionId, claimToken) {
+      let bookingCode = request.resource.data.get('booking_code', 'PK-AAAAAA');
+      let signupPath = /databases/$(database)/documents/open_play_signups/$(bookingCode);
+      return !isAdmin()
+        && request.resource.data.keys().hasAll(['booking_code', 'created_at'])
+        && request.resource.data.keys().hasOnly(['booking_code', 'created_at'])
+        && bookingCode is string
+        && validBookingCode(bookingCode)
+        && request.resource.data.created_at is timestamp
+        && request.resource.data.created_at == request.time
+        && existsAfter(signupPath)
+        && getAfter(signupPath).data.get('session_id', '') == sessionId
+        && getAfter(signupPath).data.get('signup_claim_token', '') == claimToken;
+    }
+
+    function validCourtData(court) {
+      return court.keys().hasAll(['active', 'name', 'rate_per_hour'])
+        && court.keys().hasOnly(['active', 'name', 'rate_per_hour', 'open_time', 'close_time', 'created_at', 'updated_at'])
+        && court.name is string
+        && court.name.size() >= 1
+        && court.name.size() <= 100
+        && court.active is bool
+        && court.rate_per_hour is int
+        && court.rate_per_hour >= 0
+        && court.rate_per_hour <= 10000
+        && (!court.keys().hasAny(['open_time'])
+          || (court.open_time is string && court.open_time.matches('([01][0-9]|2[0-3]):[0-5][0-9]')))
+        && (!court.keys().hasAny(['close_time'])
+          || (court.close_time is string && court.close_time.matches('([01][0-9]|2[0-3]):[0-5][0-9]')));
+    }
+
+    // Overlap checks with private bookings are enforced in the client (admin page), not in rules.
+    function validBookingWindow(booking) {
+      let dateParts = booking.date.split('-');
+      let timeParts = booking.time_slot.split(':');
+      let slotStart = booking.slot_start;
+      let manilaNow = request.time + duration.value(8, 'h');
+      return slotStart is timestamp
+        && dateParts.size() == 3
+        && timeParts.size() == 2
+        && slotStart.year() == int(dateParts[0])
+        && slotStart.month() == int(dateParts[1])
+        && slotStart.day() == int(dateParts[2])
+        && slotStart.hours() == int(timeParts[0])
+        && slotStart.minutes() == 0
+        && slotStart.seconds() == 0
+        && slotStart >= manilaNow
+        && slotStart <= manilaNow + duration.value(30, 'd');
+    }
+
+    // Payment/status updates: only admins may touch status, paid_at, marked_paid_by and updated_at,
+    // and only through valid payment transitions. Guests can never mark their own booking as paid.
+    function validBookingPaymentTransition(oldStatus, oldMethod, newStatus) {
+      return (oldMethod == 'cash' && (
+          (oldStatus == 'awaiting_cash_payment' && newStatus == 'confirmed')
+        || (oldStatus == 'confirmed' && newStatus == 'awaiting_cash_payment')
+      )) || (oldMethod == 'online' && (
+          (oldStatus == 'awaiting_payment' && newStatus == 'confirmed')
+        || (oldStatus == 'pending_confirmation' && newStatus == 'confirmed')
+        || (oldStatus == 'confirmed' && newStatus == 'awaiting_payment')
+      ));
+    }
+
+    function validBookingPaymentUpdate() {
+      let booking = request.resource.data;
+      let oldBooking = resource.data;
+      let changed = booking.diff(oldBooking).affectedKeys();
+      return changed.hasOnly([
+          'status', 'paid_at', 'marked_paid_by', 'updated_at'
+        ])
+        && validBookingPaymentTransition(oldBooking.status, oldBooking.payment_method, booking.status)
+        && (!changed.hasAny(['paid_at'])
+          || (booking.get('paid_at', null) is timestamp && booking.get('paid_at', null) == request.time))
+        && (!changed.hasAny(['marked_paid_by'])
+          || (booking.get('marked_paid_by', null) is string && booking.get('marked_paid_by', null) == request.auth.uid))
+        && (!changed.hasAny(['updated_at'])
+          || (booking.get('updated_at', null) is timestamp && booking.get('updated_at', null) == request.time));
+    }
+
+    function validBookingCancelUpdate() {
+      let booking = request.resource.data;
+      let oldBooking = resource.data;
+      let changed = booking.diff(oldBooking).affectedKeys();
+      return changed.hasOnly([
+          'status', 'cancelledAt', 'cancelledBy', 'cancelReason', 'updated_at'
+        ])
+        && oldBooking.status != 'cancelled'
+        && booking.status == 'cancelled'
+        && booking.get('cancelledAt', null) is timestamp
+        && booking.get('cancelledAt', null) == request.time
+        && booking.get('cancelledBy', null) is string
+        && booking.get('cancelledBy', null) == request.auth.uid
+        && (!changed.hasAny(['cancelReason'])
+          || (booking.get('cancelReason', '') is string && booking.get('cancelReason', '').size() <= 500))
+        && (!changed.hasAny(['updated_at'])
+          || (booking.get('updated_at', null) is timestamp && booking.get('updated_at', null) == request.time));
+    }
+
+    function validOpenPlayPaymentTransition(oldStatus, oldMethod, newStatus) {
+      return (oldMethod == 'cash' && (
+          (oldStatus == 'awaiting_cash_payment' && newStatus == 'confirmed')
+        || (oldStatus == 'confirmed' && newStatus == 'awaiting_cash_payment')
+      )) || (oldMethod == 'online' && (
+          (oldStatus == 'awaiting_payment' && newStatus == 'confirmed')
+        || (oldStatus == 'pending_confirmation' && newStatus == 'confirmed')
+        || (oldStatus == 'confirmed' && newStatus == 'awaiting_payment')
+      ));
+    }
+
+    function validOpenPlaySignupPaymentUpdate() {
+      let signup = request.resource.data;
+      let oldSignup = resource.data;
+      let changed = signup.diff(oldSignup).affectedKeys();
+      let oldStatus = oldSignup.get('status', '');
+      let newStatus = signup.get('status', '');
+      let oldMethod = oldSignup.get('payment_method', '');
+      return changed.hasOnly([
+          'status', 'paid_at', 'marked_paid_by', 'updated_at'
+        ])
+        && validOpenPlayPaymentTransition(oldStatus, oldMethod, newStatus)
+        && (!changed.hasAny(['paid_at'])
+          || (signup.get('paid_at', null) is timestamp && signup.get('paid_at', null) == request.time))
+        && (!changed.hasAny(['marked_paid_by'])
+          || (signup.get('marked_paid_by', null) is string && signup.get('marked_paid_by', null) == request.auth.uid))
+        && (!changed.hasAny(['updated_at'])
+          || (signup.get('updated_at', null) is timestamp && signup.get('updated_at', null) == request.time));
+    }
+
+    function validOpenPlaySignupCancelUpdate() {
+      let signup = request.resource.data;
+      let oldSignup = resource.data;
+      let changed = signup.diff(oldSignup).affectedKeys();
+      let oldStatus = oldSignup.get('status', '');
+      let newStatus = signup.get('status', '');
+      return changed.hasOnly([
+          'status', 'cancelledAt', 'cancelledBy', 'cancelReason', 'updated_at'
+        ])
+        && oldStatus != 'cancelled'
+        && newStatus == 'cancelled'
+        && signup.get('cancelledAt', null) is timestamp
+        && signup.get('cancelledAt', null) == request.time
+        && signup.get('cancelledBy', null) is string
+        && signup.get('cancelledBy', null) == request.auth.uid
+        && (!changed.hasAny(['cancelReason'])
+          || (signup.get('cancelReason', '') is string && signup.get('cancelReason', '').size() <= 500))
+        && (!changed.hasAny(['updated_at'])
+          || (signup.get('updated_at', null) is timestamp && signup.get('updated_at', null) == request.time));
+    }
+
+    function validAvailabilityData(availabilityId, slot) {
+      return slot.keys().hasAll(['court_id', 'date', 'time_slot', 'status'])
+        && slot.keys().hasOnly(['court_id', 'date', 'time_slot', 'status'])
+        && slot.court_id is string
+        && slot.date is string
+        && slot.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && slot.time_slot is string
+        && slot.time_slot in [
+          '00:00', '01:00', '02:00', '03:00', '04:00', '05:00', '06:00', '07:00',
+          '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00',
+          '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00'
+        ]
+        && slot.status in [
+          'awaiting_payment', 'awaiting_cash_payment', 'pending_confirmation', 'confirmed', 'cancelled'
+        ]
+        && availabilityId.split('__') == [slot.court_id, slot.date, slot.time_slot];
+    }
+
+    function validSlotClaim(slotId, claim) {
+      let bookingPath = /databases/$(database)/documents/bookings/$(claim.booking_id);
+      let slotPath = /databases/$(database)/documents/availability/$(slotId);
+      return claim.keys().hasAll(['booking_id'])
+        && claim.keys().hasOnly(['booking_id'])
+        && validBookingCode(claim.booking_id)
+        && existsAfter(bookingPath)
+        && existsAfter(slotPath)
+        && getAfter(bookingPath).data.availability_id == slotId
+        && validAvailabilityData(slotId, getAfter(slotPath).data)
+        && getAfter(bookingPath).data.court_id == getAfter(slotPath).data.court_id
+        && getAfter(bookingPath).data.date == getAfter(slotPath).data.date
+        && getAfter(bookingPath).data.time_slot == getAfter(slotPath).data.time_slot
+        && getAfter(bookingPath).data.status == getAfter(slotPath).data.status;
+    }
+
+    function validNewBooking(bookingId) {
+      let booking = request.resource.data;
+      let slotPath = /databases/$(database)/documents/availability/$(booking.availability_id);
+      let claimPath = /databases/$(database)/documents/slot_claims/$(booking.availability_id);
+      let courtPath = /databases/$(database)/documents/courts/$(booking.court_id);
+      return booking.keys().hasAll([
+          'availability_id', 'booking_code', 'court_id', 'created_at', 'date',
+          'guest_name', 'guest_phone', 'hourly_rate', 'payment_method', 'slot_start', 'status', 'time_slot', 'total_price', 'owner_uid'
+        ])
+        && booking.keys().hasOnly([
+          'availability_id', 'booking_code', 'court_id', 'created_at', 'date',
+          'guest_name', 'guest_phone', 'hourly_rate', 'payment_method', 'slot_start', 'status', 'time_slot', 'total_price', 'owner_uid'
+        ])
+        && ownsReservation(booking)
+        && !existsAfter(/databases/$(database)/documents/open_play_signups/$(bookingId))
+        && validBookingCode(bookingId)
+        && booking.booking_code is string
+        && booking.booking_code == bookingId
+        && booking.court_id is string
+        && booking.court_id.matches('[A-Za-z0-9-]{1,64}')
+        && booking.availability_id is string
+        && booking.availability_id.split('__') == [booking.court_id, booking.date, booking.time_slot]
+        && get(courtPath).data.active == true
+        // Price validation: hourly_rate must match court's current rate_per_hour
+        && booking.hourly_rate is int
+        && booking.hourly_rate == get(courtPath).data.rate_per_hour
+        && booking.total_price is int
+        && booking.total_price == booking.hourly_rate
+        && booking.guest_name is string
+        && booking.guest_name.size() >= 1
+        && booking.guest_name.size() <= 100
+        && booking.guest_phone is string
+        && booking.guest_phone.size() >= 7
+        && booking.guest_phone.size() <= 30
+        && booking.guest_phone.matches('^[0-9+\\-\\s]{7,30}$')
+        && booking.payment_method in ['cash', 'online']
+        && ((booking.payment_method == 'cash' && booking.status == 'awaiting_cash_payment')
+          || (booking.payment_method == 'online' && booking.status == 'awaiting_payment'))
+        && booking.date is string
+        && booking.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && booking.time_slot in [
+          '00:00', '01:00', '02:00', '03:00', '04:00', '05:00', '06:00', '07:00',
+          '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00',
+          '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00'
+        ]
+        && validBookingWindow(booking)
+        && booking.created_at is timestamp
+        && booking.created_at == request.time
+        && existsAfter(slotPath)
+        && existsAfter(claimPath)
+        && getAfter(slotPath).data.court_id == booking.court_id
+        && getAfter(slotPath).data.date == booking.date
+        && getAfter(slotPath).data.time_slot == booking.time_slot
+        && getAfter(slotPath).data.status == booking.status
+        && getAfter(claimPath).data.booking_id == bookingId;
+    }
+
+    // A private slot claim ties the public, four-field availability document to
+    // its secret booking code inside one atomic booking transaction.
+    match /slot_claims/{slotId} {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create: if validSlotClaim(slotId, request.resource.data);
+      allow update: if exists(/databases/$(database)/documents/bookings/$(resource.data.booking_id))
+        && get(/databases/$(database)/documents/bookings/$(resource.data.booking_id)).data.status == 'cancelled'
+        && validSlotClaim(slotId, request.resource.data);
+    }
+
+match /settings/paymentQR {
+    allow read: if true;
+    allow write: if isAdmin();
+  }
+
+    match /profiles/{userId} {
+      allow get: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if request.auth != null && request.auth.uid == userId
+        && !request.resource.data.keys().hasAny(['is_admin']);
+      allow update: if isAdmin()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['is_admin']);
+    }
+
+    match /courts/{courtId} {
+      allow read: if true;
+      allow create: if isAdmin() && validCourtData(request.resource.data)
+        && request.resource.data.created_at is timestamp
+        && request.resource.data.created_at == request.time;
+      allow update: if isAdmin() && validCourtData(request.resource.data)
+        && request.resource.data.updated_at is timestamp
+        && request.resource.data.updated_at == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'name', 'rate_per_hour', 'open_time', 'close_time', 'updated_at'])
+        && request.resource.data.created_at == resource.data.created_at;
+      allow delete: if isAdmin();
+    }
+
+    // Public availability contains no booking ID or guest details. Transactions
+    // must also update the unreadable slot_claims document to prove the slot
+    // and secret booking were created together. A cancelled slot can be reused.
+    match /availability/{availabilityId} {
+      allow read: if true;
+      allow create: if validAvailabilityData(availabilityId, request.resource.data)
+        && request.resource.data.status in ['awaiting_payment', 'awaiting_cash_payment']
+        && validSlotClaim(
+          availabilityId,
+          getAfter(/databases/$(database)/documents/slot_claims/$(availabilityId)).data
+        );
+      allow update: if validAvailabilityData(availabilityId, request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && (isAdmin()
+          || (resource.data.status == 'cancelled'
+            && request.resource.data.status in ['awaiting_payment', 'awaiting_cash_payment']
+            && validSlotClaim(
+              availabilityId,
+              getAfter(/databases/$(database)/documents/slot_claims/$(availabilityId)).data
+            )));
+      allow delete: if isAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      // Booking IDs are PK- + 6-8 unambiguous chars (new) or PK- + 24 hex chars (legacy).
+      allow get: if isAdmin() || (request.auth != null && (resource == null || ownsReservation(resource.data)));
+      allow list: if isAdmin();
+      allow create: if validNewBooking(bookingId);
+      allow update: if isAdmin() && (validBookingPaymentUpdate() || validBookingCancelUpdate())
+        || (ownsReservation(resource.data) && resource.data.status == 'awaiting_payment'
+          && request.resource.data.status == 'pending_confirmation'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']));
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if canReadChat(/databases/$(database)/documents/bookings/$(bookingId));
+        allow create: if validChatMessage(/databases/$(database)/documents/bookings/$(bookingId), bookingId)
+          && get(/databases/$(database)/documents/bookings/$(bookingId)).data.get('status', '') != 'cancelled';
+        allow update, delete: if false;
+      }
+
+      match /paymentProofs/{proofId} {
+        allow get: if isAdmin() || (request.auth != null && ownsReservation(resource.data));
+        allow list: if isAdmin() || (request.auth != null && ownsReservation(get(/databases/$(database)/documents/bookings/$(bookingId)).data));
+        allow create: if request.auth != null
+          && ownsReservation(get(/databases/$(database)/documents/bookings/$(bookingId)).data)
+          && get(/databases/$(database)/documents/bookings/$(bookingId)).data.get('status', '') != 'cancelled'
+          && request.resource.data.keys().hasAll(['base64', 'contentType', 'name', 'size', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['base64', 'contentType', 'name', 'size', 'refNumber', 'uploadedBy', 'createdAt'])
+          && request.resource.data.base64 is string
+          && request.resource.data.base64.size() <= 1000000
+          && request.resource.data.contentType in ['image/jpeg', 'image/png']
+          && request.resource.data.name is string
+          && request.resource.data.size is int
+          && request.resource.data.size <= 5 * 1024 * 1024
+          && (!request.resource.data.keys().hasAny(['refNumber']) || request.resource.data.refNumber is string)
+          && (!request.resource.data.keys().hasAny(['uploadedBy']) || request.resource.data.uploadedBy is string)
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /open_play_sessions/{sessionId} {
+      // Public read for session discovery
+      allow read: if true;
+      // Admin write only
+      allow create: if isAdmin() && validOpenPlaySession(request.resource.data);
+      allow update: if (isAdmin() && validOpenPlaySessionUpdate())
+        || (!isAdmin() && validOpenPlaySignupCounterUpdate(sessionId));
+      allow delete: if isAdmin();
+
+      match /signup_claims/{claimToken} {
+        allow get, list: if isAdmin();
+        allow create: if validOpenPlaySignupClaim(sessionId, claimToken);
+        allow update, delete: if false;
+      }
+
+      match /signups/{signupId} {
+        allow get: if isAdmin() || (request.auth != null && (resource == null || ownsReservation(resource.data)));
+        allow list: if isAdmin() && request.query.limit <= 100;
+        // Signups created through validated transaction (capacity check in app)
+        allow create: if validSignup(signupId, request.resource.data);
+        // Only admin can update status/payment fields (mark paid, cancel, undo)
+        allow update: if isAdmin() && (
+          validOpenPlaySignupPaymentUpdate()
+          || validOpenPlaySignupCancelUpdate()
+        );
+        allow delete: if false;
+
+        match /messages/{messageId} {
+          allow read: if canReadChat(/databases/$(database)/documents/open_play_sessions/$(sessionId)/signups/$(signupId));
+          allow create: if validChatMessage(/databases/$(database)/documents/open_play_sessions/$(sessionId)/signups/$(signupId), signupId)
+            && get(/databases/$(database)/documents/open_play_sessions/$(sessionId)/signups/$(signupId)).data.get('status', '') != 'cancelled';
+          allow update, delete: if false;
+        }
+
+        match /paymentProofs/{proofId} {
+          allow get: if isAdmin() || (request.auth != null && ownsReservation(resource.data));
+          allow list: if isAdmin() || (request.auth != null && ownsReservation(get(/databases/$(database)/documents/open_play_sessions/$(sessionId)/signups/$(signupId)).data));
+          allow create: if request.auth != null
+            && ownsReservation(get(/databases/$(database)/documents/open_play_sessions/$(sessionId)/signups/$(signupId)).data)
+            && get(/databases/$(database)/documents/open_play_sessions/$(sessionId)/signups/$(signupId)).data.get('status', '') != 'cancelled'
+            && request.resource.data.keys().hasAll(['base64', 'contentType', 'name', 'size', 'createdAt'])
+            && request.resource.data.keys().hasOnly(['base64', 'contentType', 'name', 'size', 'refNumber', 'uploadedBy', 'createdAt'])
+            && request.resource.data.base64 is string
+            && request.resource.data.base64.size() <= 1000000
+            && request.resource.data.contentType in ['image/jpeg', 'image/png']
+            && request.resource.data.name is string
+            && request.resource.data.size is int
+            && request.resource.data.size <= 5 * 1024 * 1024
+            && (!request.resource.data.keys().hasAny(['refNumber']) || request.resource.data.refNumber is string)
+            && (!request.resource.data.keys().hasAny(['uploadedBy']) || request.resource.data.uploadedBy is string)
+            && request.resource.data.createdAt == request.time;
+          allow update, delete: if false;
+        }
+      }
+    }
+
+    match /open_play_signups/{signupId} {
+      allow get: if isAdmin() || (request.auth != null && (resource == null || ownsReservation(resource.data)));
+      allow list: if isAdmin() && request.query.limit <= 100;
+      allow create: if validOpenPlaySignup(signupId, request.resource.data);
+      // Only admin can update status/payment fields (mark paid, cancel, undo)
+      allow update: if isAdmin() && (
+        validOpenPlaySignupPaymentUpdate()
+        || validOpenPlaySignupCancelUpdate()
+      );
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if canReadChat(/databases/$(database)/documents/open_play_signups/$(signupId));
+        allow create: if validChatMessage(/databases/$(database)/documents/open_play_signups/$(signupId), signupId)
+          && get(/databases/$(database)/documents/open_play_signups/$(signupId)).data.get('status', '') != 'cancelled';
+        allow update, delete: if false;
+      }
+
+      match /paymentProofs/{proofId} {
+        allow get: if isAdmin() || (request.auth != null && ownsReservation(resource.data));
+        allow list: if isAdmin() || (request.auth != null && ownsReservation(get(/databases/$(database)/documents/open_play_signups/$(signupId)).data));
+        allow create: if request.auth != null
+          && ownsReservation(get(/databases/$(database)/documents/open_play_signups/$(signupId)).data)
+          && get(/databases/$(database)/documents/open_play_signups/$(signupId)).data.get('status', '') != 'cancelled'
+          && request.resource.data.keys().hasAll(['base64', 'contentType', 'name', 'size', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['base64', 'contentType', 'name', 'size', 'refNumber', 'uploadedBy', 'createdAt'])
+          && request.resource.data.base64 is string
+          && request.resource.data.base64.size() <= 1000000
+          && request.resource.data.contentType in ['image/jpeg', 'image/png']
+          && request.resource.data.name is string
+          && request.resource.data.size is int
+          && request.resource.data.size <= 5 * 1024 * 1024
+          && (!request.resource.data.keys().hasAny(['refNumber']) || request.resource.data.refNumber is string)
+          && (!request.resource.data.keys().hasAny(['uploadedBy']) || request.resource.data.uploadedBy is string)
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+  }
+
+  // Collection group rule for signups - allows admin to query signups across all sessions
+  match /{path=**}/signups/{signupId} {
+    allow get: if isAdmin();
+    allow list: if isAdmin() && request.query.limit <= 100;
+    allow create: if false;
+    // Only admin can update status/payment fields (mark paid, cancel, undo)
+    allow update: if isAdmin() && (
+      validOpenPlaySignupPaymentUpdate()
+      || validOpenPlaySignupCancelUpdate()
+    );
+    allow delete: if false;
+  }
+}
