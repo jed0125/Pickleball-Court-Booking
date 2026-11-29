@@ -1,74 +1,132 @@
 # Pickleball Court Booking
 
-A responsive court booking app built with HTML, CSS, and JavaScript. Guests can book without creating an account, track a reservation using its code, and chat with the front desk. Staff use a Firebase-authenticated admin dashboard.
+A responsive court booking app built with HTML, CSS, and plain JavaScript. Guests can book a court without creating an account, track a reservation with its booking code, join open play sessions, and chat with the front desk. Staff manage everything from a Firebase-authenticated admin dashboard.
 
-This project was previously backed by Supabase; the active app now uses Firebase.
+The project was originally built on Supabase. The active app now runs entirely on Firebase's free **Spark plan** (no Cloud Storage and no Cloud Functions required).
 
 ## Features
 
-- Live court availability and transactional slot reservation
-- Guest bookings with cash or online payment status
-- Reservation lookup by a high-entropy booking code
-- Booking-scoped chat with payment-proof image uploads
-- Admin dashboard for bookings and court management
+**Customers**
+- Live court availability with transactional slot reservation
+- Guest bookings (anonymous sign-in) with cash or online (GCash/Maya) payment
+- Reservation lookup by a high-entropy booking code (`PK-XXXXXXX`)
+- Booking-scoped chat with the front desk
+- Open play: drop-in sessions with a per-person fee and a player cap
+
+**Staff / admin**
+- Bookings dashboard: search, date and status filters, payment status, receipts, export
+- Open play sessions: create, edit, cancel, view signups, mark paid/unpaid, remove players
+- Courts: add, rename, set rates, activate or deactivate, available time slots
+- Payment QR settings for GCash and Maya, with an optional account name
 
 ## Tech stack
 
-- Frontend: HTML, CSS, and plain JavaScript
-- Backend: Cloud Firestore, Firebase Authentication, and Firebase Storage
-- Hosting: Vercel (or any static web host)
+- **Frontend:** HTML, CSS, plain JavaScript (Firebase compat SDK loaded from Google's CDN)
+- **Backend:** Cloud Firestore and Firebase Authentication (Email/Password and Anonymous)
+- **Hosting:** Vercel (or any static host, or Firebase Hosting)
 
 ## Firebase setup
 
-1. Create a Firebase project and register a Web app.
-2. In **Authentication → Sign-in method**, enable **Email/Password**.
-3. Create the default Firestore database and enable Firebase Storage.
-4. Copy the Web app configuration into `firebase-config.js` and replace `YOUR_STORAGE_BUCKET` in `firestore.rules` with the exact `storageBucket` value. The Firebase web config is public; access is protected by the rules in this repository.
-5. Add your production hostname under **Authentication → Settings → Authorized domains**.
-6. Install and sign in to the Firebase CLI, select the project, and publish the rules:
+1. **Create a project** in the [Firebase console](https://console.firebase.google.com) and register a **Web app**. The Spark (free) plan is enough.
+2. **Add your config.** Copy the web app config into `firebase-config.js`. The file sets `window.FIREBASE_CONFIG` and the `window.USE_EMULATOR` flag. This config is public by design; access is protected by the security rules in this repository.
+3. **Enable Authentication** (Authentication → Sign-in method):
+   - **Email/Password** (staff accounts)
+   - **Anonymous** (guest bookings)
+4. **Create the Firestore database** (Firestore → Create database). Choose a nearby location, for example `asia-southeast1` (Singapore).
+5. **Add authorized domains** (Authentication → Settings → Authorized domains):
+   - `localhost` and `127.0.0.1` for local development (add `127.0.0.1` yourself)
+   - your production hostname, for example `your-site.vercel.app`
+6. **Create composite indexes.** Some queries need them (for example `open_play_sessions` on `date`, `status`, `start_time`, and `courts` on `active`, `name`). Either click the link in the console error and press **Create index**, or deploy them from `firestore.indexes.json` if the file is present.
+7. **Deploy the security rules** (see [Deployment](#deployment)). Do not leave the database in test mode.
+8. **Add courts.** Add courts from the admin dashboard (Courts → Add court), or create documents in the `courts` collection with a `name` string and `active: true`.
+
+## Staff accounts
+
+Admin access is controlled by a Firebase Auth **custom claim**, not by a Firestore record. A user is staff only if their ID token contains `staff: true`.
+
+1. Create the account from `admin-register.html`. This only creates the Auth user; it does **not** grant admin access.
+2. In the Firebase console, go to **Project settings → Service accounts → Generate new private key**.
+3. Save the downloaded file in the project root as `serviceAccountKey.json`. It is listed in `.gitignore`. **Never commit, share, or paste this file anywhere.** If it leaks, delete the key in the Firebase console.
+4. Install the Admin SDK and grant the claim:
+
+   ```bash
+   npm install
+   node make-staff.mjs admin@example.com
+   ```
+
+5. Sign out and sign in again so the new token carries the claim.
+
+For the local emulator only, `make-admin.mjs` sets the claim in the Auth emulator.
+
+## Running locally
+
+Serve the site over HTTP(S), for example with the VS Code **Live Server** extension. Firebase Auth does not work reliably from a `file://` URL.
+
+- Customer site: `http://127.0.0.1:5501/schedule.html`
+- Admin: `http://127.0.0.1:5501/admin-login.html`
+
+An internet connection is required because the Firebase SDK loads from Google's CDN and the app talks to your real Firebase project.
+
+## Firestore data model
+
+- `courts/{courtId}`: court name, rate, active status, available slots
+- `availability/{courtId}__{date}__{timeSlot}`: public, PII-free schedule entry and transactional slot lock
+- `slot_claims/{slotId}`: private transaction proof tying a public availability slot to its booking (clients cannot read or list it)
+- `bookings/{bookingCode}`: reservation details; the document ID is the `PK-` code. New bookings are bound to their creator's Auth UID, so a booking code alone does not grant access. Legacy reservations without an owner are staff-only.
+- `bookings/{bookingId}/messages/{messageId}`: booking-specific chat
+- `open_play_sessions/{sessionId}`: open play sessions (court, date, start and end time, fee per person, max players, note, status) and their signups
+- `settings/paymentQR`: GCash and Maya QR images (resized base64), account names, and update time. Public read, staff-only write.
+
+Availability documents contain only `court_id`, `date`, `time_slot`, and `status`. The private slot claim lets the rules verify that the booking and the slot lock are written atomically without putting a booking ID in public availability. Booking timestamps use the Philippine UTC+8 wall clock for rule checks and are limited to the next 30 days.
+
+### Images without Cloud Storage
+
+Firebase Storage needs a paid plan, so this project stores images in Firestore instead:
+
+- **Payment QR codes:** resized in the browser (max 600 px wide) and saved as a base64 string in `settings/paymentQR`.
+- **Payment proof (online bookings):** customers enter their GCash/Maya reference number and may attach a screenshot, which is resized in the browser and saved as base64 in a subcollection of the reservation. Firestore documents are limited to 1 MB, so keep images small.
+
+If you later upgrade to the Blaze plan, you can move these images to Cloud Storage.
+
+## Emulator testing
+
+The Firebase emulators are configured in `firebase.json`. To use them:
+
+1. Set `window.USE_EMULATOR = true` in `firebase-config.js`.
+2. Start the emulators:
+
+   ```bash
+   firebase emulators:start --project demo-pickleball --only auth,firestore
+   ```
+
+Set the flag back to `false` to use your real Firebase project. See `TEST_PLAN.md` for manual steps covering concurrent booking and rules enforcement.
+
+Existing Firestore test records that use an older booking-code lookup or availability schema are incompatible with this version. Clear test and emulator data before testing. For production data, back it up and migrate it deliberately.
+
+## Deployment
+
+1. Deploy the static app to Vercel (or any static host). Add the production hostname to Firebase **Authorized domains**.
+2. Install and sign in to the Firebase CLI, then select your project:
 
    ```bash
    npm install -g firebase-tools
    firebase login
    firebase use --add
-   firebase deploy --only firestore:rules,storage
    ```
 
-7. In Firestore, create one document per court in `courts`. Let Firestore generate each document ID, and add a `name` string and `active: true` boolean. The app creates availability and booking records as guests reserve slots.
-8. Create a staff account from `admin-register.html` and verify the account's UID. A trusted project administrator must set the Firebase Auth custom claim `staff: true` using the Admin SDK. Existing `profiles.is_admin` values do not grant access. Staff must sign in again after provisioning. For the local emulator only, run `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node make-admin.mjs <auth-user-uid>`.
-9. Serve the site over HTTP(S), for example with VS Code Live Server. Firebase Auth does not work reliably from a `file://` URL.
+3. Deploy the rules (and indexes, if `firestore.indexes.json` exists) whenever they change:
 
-Firebase web SDK scripts are loaded from Google's CDN, so an internet connection is required. Keep the deployed Firestore and Storage rules restrictive; do not replace them with test-mode rules.
+   ```bash
+   firebase deploy --only firestore:rules,firestore:indexes
+   ```
 
-In **Courts → Payment QR settings**, staff can upload a JPEG/PNG under 2 MB and optionally add the account name customers will see. The payment QR images and account names are public. The emulator temporarily shows `assets/sample-gcash-qr.png` as a labeled GCash sample only when no GCash QR has been uploaded. **Remove the fallback code and sample asset before going live:** the supplied QR belongs to a third party and is not a payment destination for this court.
+## Before going live
 
-## Firestore data model
-
-- `courts/{courtId}` — court name and active status
-- `availability/{courtId}__{date}__{timeSlot}` — public, PII-free schedule entry and transactional slot lock
-- `bookings/{bookingCode}` — reservation details; the document ID is the `PK-` code. New bookings and open-play signups are bound to their creator's Auth UID; a booking code alone does not grant access, and legacy reservations without an owner are staff-only.
-- `slot_claims/{slotId}` — private transaction proof tying the public availability slot to its booking; clients cannot read or list this collection
-- `bookings/{bookingId}/messages/{messageId}` — booking-specific chat
-- `payment-proofs/{bookingCode}/{fileName}` — payment-proof images in Firebase Storage
-
-Availability documents contain only `court_id`, `date`, `time_slot`, and `status`; the private slot claim lets the rules verify that the booking and slot lock are written atomically without putting a booking ID in public availability. Booking timestamps use the Philippine UTC+8 wall clock for rule checks and are limited to the next 30 days.
-
-Existing Firestore test records using the previous booking-code lookup or availability schema are incompatible. Clear test/emulator data before testing this version. For production data, back it up and migrate it deliberately rather than deleting it blindly.
-
-## Emulator testing
-
-The Firebase emulators are configured in `firebase.json`. Start them with:
-
-```bash
-firebase emulators:start --project demo-pickleball --only auth,firestore,storage
-```
-
-The app automatically connects to the emulators on `localhost`. See [TEST_PLAN.md](./TEST_PLAN.md) for manual steps covering concurrent booking and rules enforcement.
-
-## Deployment
-
-Deploy the static app using the existing hosting provider (for example, Vercel), then deploy Firestore and Storage rules whenever they change:
-
-```bash
-firebase deploy --only firestore:rules,storage
-```
+- [ ] Firestore **security rules are deployed**. Test mode is open to everyone and expires after 30 days.
+- [ ] `serviceAccountKey.json` exists only on your computer and is in `.gitignore`.
+- [ ] Your production domain is in Firebase **Authorized domains**.
+- [ ] All needed composite indexes show **Enabled**.
+- [ ] `window.USE_EMULATOR` is `false`.
+- [ ] Any emulator-only sample payment QR or fallback code and asset are removed. A sample QR is not a payment destination for this court.
+- [ ] Real GCash and Maya QR codes are uploaded under Courts → Payment QR settings. These QR images and account names are public.
+- [ ] Consider enabling Firebase **App Check** to reduce abuse of your public Firebase config.
