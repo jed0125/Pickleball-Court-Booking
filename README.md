@@ -6,7 +6,7 @@ The project was originally built on Supabase. The active app now runs entirely o
 
 ## Live demo
 
-- **Book a court (customers):** [pickleball-court-booking-alpha.vercel.app/schedule.html](https://pickleball-court-booking-alpha.vercel.app/schedule.html)
+- **Book a court (customers):** [pickleball-court-booking-alpha.vercel.app/schedule.html](https://https://pickleball-court-booking-alpha.vercel.app/index.html)
 - **Admin login (staff only):** [pickleball-court-booking-alpha.vercel.app/admin-login.html](https://pickleball-court-booking-alpha.vercel.app/admin-login.html)
 
 The admin dashboard requires a staff account (see [Staff accounts](#staff-accounts)).
