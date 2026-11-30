@@ -4,6 +4,13 @@ A responsive court booking app built with HTML, CSS, and plain JavaScript. Guest
 
 The project was originally built on Supabase. The active app now runs entirely on Firebase's free **Spark plan** (no Cloud Storage and no Cloud Functions required).
 
+## Live demo
+
+- **Book a court (customers):** [pickleball-court-booking-alpha.vercel.app/schedule.html](https://pickleball-court-booking-alpha.vercel.app/schedule.html)
+- **Admin login (staff only):** [pickleball-court-booking-alpha.vercel.app/admin-login.html](https://pickleball-court-booking-alpha.vercel.app/admin-login.html)
+
+The admin dashboard requires a staff account (see [Staff accounts](#staff-accounts)).
+
 ## Features
 
 **Customers**
